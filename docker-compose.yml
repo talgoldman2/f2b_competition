@@ -1,0 +1,9 @@
+services:
+  f2b:
+    build: .
+    restart: unless-stopped
+    ports: ["3000:3000"]
+    env_file: .env
+    volumes: ["f2b-data:/data"]
+volumes:
+  f2b-data:

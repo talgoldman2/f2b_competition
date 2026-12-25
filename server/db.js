@@ -1,0 +1,244 @@
+import Database from 'better-sqlite3';
+import { randomBytes, randomInt } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { finalScore, flightScore, rank, roundScore } from './scoring.js';
+
+// The exercises of a new competition, until the admin changes the default list.
+export const DEFAULT_EXERCISES = [
+  ['שחרור תוך דקה', 1],
+  ['המראה וטיסה אופקית', 2],
+  ['חיצוי כפול', 8],
+  ['שלוש לולאות רצופות פנימיות', 6],
+  ['טיסה הפוכה (שתי הקפות)', 2],
+  ['שלוש לולאות רצופות חיצוניות', 6],
+  ['שתי לולאות פנימיות מרובעות רצופות', 12],
+  ['שתי לולאות חיצוניות מרובעות רצופות', 12],
+  ['שתי לולאות משולשות רצופות', 14],
+  ['שתי שמיניות אופקיות', 7],
+  ['שתי שמיניות אופקיות מרובעות', 18],
+  ['שתי שמיניות אנכיות', 10],
+  ['שמיניה אנכית משולשת', 10],
+  ['שתי שמיניות מעל הראש', 10],
+  ['דמוי עלי תלתן', 8],
+  ['נחיתה', 5],
+];
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS competitions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  location TEXT NOT NULL DEFAULT '',
+  date TEXT NOT NULL,
+  rounds INTEGER NOT NULL CHECK (rounds BETWEEN 1 AND 6),
+  status TEXT NOT NULL DEFAULT 'live' CHECK (status IN ('live','finished')),
+  pin TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS judges (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,
+  name TEXT NOT NULL COLLATE NOCASE,
+  UNIQUE (competition_id, name)
+);
+CREATE TABLE IF NOT EXISTS competitors (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,
+  name TEXT NOT NULL COLLATE NOCASE,
+  UNIQUE (competition_id, name)
+);
+CREATE TABLE IF NOT EXISTS exercises (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,
+  name TEXT NOT NULL COLLATE NOCASE,
+  k REAL NOT NULL CHECK (k > 0),
+  position INTEGER NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  UNIQUE (competition_id, name)
+);
+CREATE TABLE IF NOT EXISTS sheets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('processing','accepted','review','discarded')),
+  judge_id INTEGER REFERENCES judges(id),
+  competitor_id INTEGER REFERENCES competitors(id),
+  round INTEGER,
+  flight_date TEXT,
+  problems TEXT NOT NULL DEFAULT '[]',
+  read_json TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+-- The database itself guarantees one counted page per judge, competitor and round.
+CREATE UNIQUE INDEX IF NOT EXISTS one_accepted_sheet
+  ON sheets (competition_id, judge_id, competitor_id, round) WHERE status = 'accepted';
+CREATE TABLE IF NOT EXISTS marks (
+  sheet_id INTEGER NOT NULL REFERENCES sheets(id) ON DELETE CASCADE,
+  exercise_id INTEGER NOT NULL REFERENCES exercises(id) ON DELETE CASCADE,
+  mark REAL NOT NULL CHECK (mark BETWEEN 0 AND 10),
+  PRIMARY KEY (sheet_id, exercise_id)
+);
+CREATE TABLE IF NOT EXISTS sheet_images (
+  sheet_id INTEGER PRIMARY KEY REFERENCES sheets(id) ON DELETE CASCADE,
+  mime TEXT NOT NULL,
+  data BLOB NOT NULL
+);
+-- Every printed version of the page with circles: which exercises were on it, in order, and the printed date
+-- ('' on the general page, which has no date).
+-- The id is printed on the page as a code, so pages printed before a change are still read correctly.
+CREATE TABLE IF NOT EXISTS printed_pages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,
+  exercise_ids TEXT NOT NULL,
+  flight_date TEXT NOT NULL DEFAULT '',
+  UNIQUE (competition_id, exercise_ids, flight_date)
+);
+`;
+
+/** Page codes were first kept in a table without a date. Pages already printed must stay readable. */
+function moveOldPages(db) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'circle_pages'").get()) return;
+  db.transaction(() => db.exec(`
+    INSERT INTO printed_pages (id, competition_id, exercise_ids) SELECT id, competition_id, exercise_ids FROM circle_pages;
+    DROP TABLE circle_pages;`))();
+}
+
+/** Judges and competitors have a fixed number, used on the page with circles. */
+function addNumbers(db) {
+  for (const table of ['judges', 'competitors']) {
+    if (db.pragma(`table_info(${table})`).some((c) => c.name === 'number')) continue;
+    db.transaction(() => {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN number INTEGER NOT NULL DEFAULT 0;
+        UPDATE ${table} SET number = (SELECT COUNT(*) FROM ${table} o WHERE o.competition_id = ${table}.competition_id AND o.id <= ${table}.id);
+        CREATE UNIQUE INDEX ${table}_number ON ${table} (competition_id, number);`);
+    })();
+  }
+}
+
+export function openDb(file) {
+  if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
+  const db = new Database(file);
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+  db.exec(SCHEMA);
+  addNumbers(db);
+  moveOldPages(db);
+  return db;
+}
+
+export function getSecret(db) {
+  db.prepare("INSERT OR IGNORE INTO settings VALUES ('session_secret', ?)").run(randomBytes(32).toString('hex'));
+  return db.prepare("SELECT value FROM settings WHERE key = 'session_secret'").pluck().get();
+}
+
+export function newPin(db) {
+  const taken = db.prepare('SELECT 1 FROM competitions WHERE pin = ?');
+  for (let i = 0; i < 1000; i++) {
+    const pin = String(randomInt(10000)).padStart(4, '0');
+    if (!taken.get(pin)) return pin;
+  }
+  throw new Error('לא נשארו סיסמאות שופטים פנויות. יש למחוק קודם תחרויות ישנות.');
+}
+
+export const listOf = (db, table, competitionId) =>
+  db.prepare(`SELECT id, name, number FROM ${table} WHERE competition_id = ? ORDER BY number`).all(competitionId);
+
+export function defaultExercises(db) {
+  const saved = db.prepare("SELECT value FROM settings WHERE key = 'default_exercises'").pluck().get();
+  return saved ? JSON.parse(saved) : DEFAULT_EXERCISES.map(([name, k]) => ({ name, k }));
+}
+export const setDefaultExercises = (db, list) =>
+  db.prepare("INSERT OR REPLACE INTO settings VALUES ('default_exercises', ?)").run(JSON.stringify(list));
+
+/** How many numbers the page with circles has room for. */
+export const MAX_PEOPLE = { judges: 10, competitors: 99 };
+
+/** Adds a person with the next number, or with a free one when the last number is taken. Returns false if full. */
+export function addPerson(db, table, competitionId, name) {
+  const taken = new Set(listOf(db, table, competitionId).map((p) => p.number));
+  let number = Math.max(0, ...taken) + 1;
+  if (number > MAX_PEOPLE[table]) for (number = 1; taken.has(number); number++);
+  if (number > MAX_PEOPLE[table]) return false;
+  db.prepare(`INSERT INTO ${table} (competition_id, name, number) VALUES (?, ?, ?)`).run(competitionId, name, number);
+  return true;
+}
+
+/** The printed code for the current exercise list and date. The same page always gets the same code. */
+export function circlePageId(db, competitionId, exercises, date = '') {
+  const ids = JSON.stringify(exercises.map((e) => e.id));
+  db.prepare('INSERT OR IGNORE INTO printed_pages (competition_id, exercise_ids, flight_date) VALUES (?, ?, ?)').run(competitionId, ids, date);
+  return db.prepare('SELECT id FROM printed_pages WHERE competition_id = ? AND exercise_ids = ? AND flight_date = ?').pluck().get(competitionId, ids, date);
+}
+export function printedPage(db, competitionId, id) {
+  const p = db.prepare('SELECT exercise_ids, flight_date FROM printed_pages WHERE id = ? AND competition_id = ?').get(id, competitionId);
+  return p ? { exerciseIds: JSON.parse(p.exercise_ids), date: p.flight_date } : null;
+}
+
+export const activeExercises = (db, competitionId) =>
+  db
+    .prepare('SELECT id, name, k, position FROM exercises WHERE competition_id = ? AND active = 1 ORDER BY position, id')
+    .all(competitionId);
+
+export function marksOf(db, sheetId) {
+  const rows = db.prepare('SELECT exercise_id, mark FROM marks WHERE sheet_id = ?').all(sheetId);
+  return Object.fromEntries(rows.map((r) => [r.exercise_id, r.mark]));
+}
+
+/** Flights that have some approved pages but not from every judge, so their round score is not published yet. */
+export function incompleteFlights(db, competitionId) {
+  const judges = listOf(db, 'judges', competitionId);
+  const flights = new Map();
+  for (const s of db.prepare(`SELECT s.round, s.judge_id, p.name FROM sheets s JOIN competitors p ON p.id = s.competitor_id
+    WHERE s.competition_id = ? AND s.status = 'accepted' ORDER BY s.round, p.number`).all(competitionId)) {
+    const key = `${s.round}:${s.name}`;
+    if (!flights.has(key)) flights.set(key, { competitor: s.name, round: s.round, done: new Set() });
+    flights.get(key).done.add(s.judge_id);
+  }
+  return [...flights.values()].filter((f) => f.done.size < judges.length).map(({ competitor, round, done }) =>
+    ({ competitor, round, missing: judges.filter((j) => !done.has(j.id)).map((j) => j.name) }));
+}
+
+/** The full results table, always calculated from the stored marks. */
+export function results(db, competitionId) {
+  const c = db
+    .prepare('SELECT id, name, location, date, rounds, status FROM competitions WHERE id = ?')
+    .get(competitionId);
+  if (!c) return null;
+  const exercises = activeExercises(db, competitionId);
+  const judgeCount = listOf(db, 'judges', competitionId).length;
+
+  const marks = new Map();
+  for (const m of db
+    .prepare(
+      `SELECT m.* FROM marks m JOIN sheets s ON s.id = m.sheet_id
+       WHERE s.competition_id = ? AND s.status = 'accepted'`,
+    )
+    .all(competitionId)) {
+    if (!marks.has(m.sheet_id)) marks.set(m.sheet_id, {});
+    marks.get(m.sheet_id)[m.exercise_id] = m.mark;
+  }
+  const byFlight = new Map();
+  for (const s of db
+    .prepare("SELECT id, competitor_id, round FROM sheets WHERE competition_id = ? AND status = 'accepted'")
+    .all(competitionId)) {
+    const key = `${s.competitor_id}:${s.round}`;
+    if (!byFlight.has(key)) byFlight.set(key, []);
+    byFlight.get(key).push(flightScore(marks.get(s.id) ?? {}, exercises));
+  }
+
+  const rows = listOf(db, 'competitors', competitionId).map((p) => {
+    const rounds = Array.from({ length: c.rounds }, (_, i) => {
+      const scores = byFlight.get(`${p.id}:${i + 1}`) ?? [];
+      return { score: roundScore(scores, judgeCount), judges: scores.length };
+    });
+    const { score, counted } = finalScore(rounds.map((r) => r.score), { finished: c.status === 'finished' });
+    return { id: p.id, name: p.name, rounds, final: score, counted };
+  });
+  return {
+    competition: c,
+    judgeCount,
+    maxScore: exercises.reduce((s, e) => s + e.k * 10, 0),
+    rows: rank(rows),
+  };
+}

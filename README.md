@@ -1,0 +1,80 @@
+# F2B Scoring
+
+Scoring for F2B control line aerobatics competitions. One server, one SQLite database, three screens:
+
+| Address | Who | Sign-in |
+|---|---|---|
+| `/` | Everyone: live results, choose a competition | none |
+| `/judge` | Judges: photograph score sheets | 4 numbers, different for each competition |
+| `/admin` | Organiser: competitions, people, exercises, PDF pages, corrections | admin password |
+
+## Start
+
+Needs Node.js 22 or newer.
+
+```bash
+npm install
+cp .env.example .env   # fill in ADMIN_PASSWORD; ANTHROPIC_API_KEY is optional
+npm start
+```
+
+Open http://localhost:3000/admin. The server also prints the address for phones on the same Wi-Fi.
+Without `ADMIN_PASSWORD`, a password is created in `data/admin-password.txt`.
+
+Pages with circles are read by the server itself: free, no key, no internet. A key is only for reading handwritten numbers.
+For that on your own computer, `ant auth login` also works instead of a key
+(ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart).
+
+## Put it online
+
+Judges on mobile data and the public need a server on the internet with HTTPS. Any host that runs Docker works,
+if it has a **persistent disk mounted at `/data`** (without it, all data is lost on every restart).
+Set `ADMIN_PASSWORD` and `TRUST_PROXY=1` (and `ANTHROPIC_API_KEY` for handwriting). Run exactly one instance.
+
+```bash
+docker compose up -d --build
+```
+
+HTTPS is also what lets Android install the app on the home screen. On iPhone use Share > Add to Home Screen.
+
+## A competition
+
+1. **Admin > New competition**: name, date, rounds, judges, competitors. Check the exercises and K factors.
+2. **Print** a page with the competition's exercises. Two kinds:
+   - **Circles** (free): judges fill one circle per mark. Print ready pages for every judge, competitor and round (names, date and round filled in),
+     or a blank page where the judge also fills in the numbers from the number list.
+     Marks are in half points. Room for 99 competitors, 10 judges and 30 exercises. Print again after adding, removing or reordering exercises; pages already printed are still read correctly.
+   - **Handwriting**: judges write numbers. Read by AI (paid), or typed in by the admin next to the photo.
+3. Give judges the `/judge` address and the 4 numbers. They photograph each page.
+4. **Every scanned page waits for the admin.** In **Scans**, the photo and what was read are side by side; correct what is wrong and approve. Nothing counts before that.
+   Results can also be typed in without a photo (**Scans > Manual entry**); those count as soon as they are saved.
+5. **Finish competition** when the last page is in.
+
+## Scoring
+
+- One judge, one flight: sum of mark (0 to 10) x K.
+- Round: average of all judges' scores for that flight. Published only when the pages of every judge are approved.
+- Final: 1 round, that score. 2 rounds, the average. 3 or more, the average of the two highest.
+- While live, only rounds with a published score are used. After finishing, a round without one counts as 0.
+- Equal scores share a place.
+
+The rules are in `server/scoring.js`. The exercises for new competitions are edited in **Admin > Default exercises** (the built-in list is in `server/db.js`).
+The reader for circles is `server/circles.js`.
+Scores are always calculated from the stored marks, so changing an exercise or K updates every result.
+
+## Data
+
+Everything, including the photos, is in `data/f2b.sqlite`. To back up while the server runs:
+
+```bash
+sqlite3 data/f2b.sqlite ".backup backup.sqlite"
+```
+
+Photos and the lists of names are sent to the Anthropic API for reading. The default model needs an account with 30-day data retention;
+set `F2B_MODEL` to use a different one. If reading is unavailable, photos are still saved and the admin can type the marks in.
+
+## Tests
+
+```bash
+npm test
+```

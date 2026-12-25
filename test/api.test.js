@@ -1,0 +1,287 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import test, { after, before } from 'node:test';
+import Anthropic from '@anthropic-ai/sdk';
+import { createApp } from '../server/app.js';
+import { openDb } from '../server/db.js';
+import { createReader } from '../server/reader.js';
+import { photo } from './photo.js';
+
+const PNG = Buffer.concat([Buffer.from('\x89PNG', 'latin1'), Buffer.alloc(200)]);
+let base, server, db;
+let nextRead; // what the fake reader returns
+const cookies = {};
+
+async function call(who, method, path, body, type) {
+  const res = await fetch(base + path, {
+    method,
+    headers: { ...(cookies[who] && { cookie: cookies[who] }), ...(body && { 'content-type': type ?? 'application/json' }) },
+    body: body && (type ? body : JSON.stringify(body)),
+  });
+  const set = res.headers.get('set-cookie');
+  if (set) cookies[who] = set.split(';')[0];
+  const isJson = res.headers.get('content-type')?.includes('json');
+  return { status: res.status, body: isJson ? await res.json() : Buffer.from(await res.arrayBuffer()) };
+}
+async function scan(query = '') {
+  const { status, body } = await call('judge', 'POST', `/api/judge/sheets${query}`, PNG, 'image/png');
+  assert.equal(status, 202);
+  for (;;) {
+    const sheet = (await call('judge', 'GET', `/api/judge/sheets/${body.id}`)).body;
+    if (sheet.status !== 'processing') return sheet;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+const page = (c, judge, competitor, round, mark, extra = {}) => ({
+  isScoreSheet: true, judgeWritten: 'x', judgeId: c.judges[judge].id,
+  competitorWritten: 'x', competitorId: c.competitors[competitor].id, round, date: '2026-12-25', unclearFields: [],
+  marks: c.exercises.map((e) => ({ exerciseId: e.id, mark, unclear: false })), ...extra,
+});
+
+before(async () => {
+  db = openDb(':memory:');
+  const app = createApp({ db, adminPassword: 'test-admin', readPage: async () => {
+    if (nextRead instanceof Error) throw nextRead;
+    return nextRead;
+  } });
+  server = app.listen(0);
+  await new Promise((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => { server.closeAllConnections(); server.close(); });
+
+let c;
+test('admin area needs the password', async () => {
+  assert.equal((await call('admin', 'GET', '/api/admin/competitions')).status, 401);
+  assert.equal((await call('admin', 'POST', '/api/admin/login', { password: 'no' })).status, 401);
+  assert.equal((await call('admin', 'POST', '/api/admin/login', { password: 'test-admin' })).status, 200);
+  const builtIn = (await call('admin', 'GET', '/api/admin/default-exercises')).body;
+  assert.deepEqual([builtIn.length, builtIn.reduce((s, e) => s + e.k, 0)], [16, 131]);
+  const put = (exercises) => call('admin', 'PUT', '/api/admin/default-exercises', { exercises });
+  assert.equal((await put([])).status, 400);
+  assert.equal((await put([{ name: 'A', k: 1 }, { name: 'a', k: 1 }])).status, 400);
+  assert.equal((await put([{ name: 'A', k: 0 }])).status, 400);
+  // The other tests use 15 exercises with a K sum of 130, like the picture of the page with circles.
+  assert.equal((await put(builtIn.slice(1))).status, 200);
+  const r = await call('admin', 'POST', '/api/admin/competitions', {
+    name: 'Cup', location: 'Field', date: '2026-12-25', rounds: 3, judges: ['Ann', 'Bob'], competitors: ['Zed', 'דנה כהן'],
+  });
+  assert.equal(r.status, 201);
+  c = r.body;
+  assert.match(c.pin, /^\d{4}$/);
+  assert.equal(c.exercises.length, 15);
+});
+test('judge password, and a judge is not an admin', async () => {
+  assert.equal((await call('judge', 'POST', '/api/judge/sheets', PNG, 'image/png')).status, 401);
+  assert.equal((await call('judge', 'POST', '/api/judge/login', { pin: c.pin })).status, 200);
+  assert.equal((await call('judge', 'GET', '/api/admin/competitions')).status, 401);
+});
+async function approve(sheet) {
+  const body = { judgeId: sheet.judgeId, competitorId: sheet.competitorId, round: sheet.round, date: sheet.date,
+    marks: Object.fromEntries(sheet.marks.map((m) => [m.exerciseId, m.mark])) };
+  return call('admin', 'PUT', `/api/admin/sheets/${sheet.id}`, body);
+}
+test('a scan counts only after the admin approves it', async () => {
+  nextRead = page(c, 0, 0, 1, 5);
+  const sheet = await scan();
+  assert.equal(sheet.status, 'review');
+  assert.deepEqual(sheet.problems, []);
+  assert.equal(sheet.marks[0].read, 5);
+  const score = async () => (await call('public', 'GET', `/api/results/${c.id}`)).body.rows.find((r) => r.name === 'Zed').final;
+  assert.equal(await score(), null);
+  assert.equal((await approve(sheet)).status, 200);
+  // Two judges: one approved page is not enough, and the public must not see a part of the score.
+  assert.equal(await score(), null);
+  const zed = (await call('public', 'GET', `/api/results/${c.id}`)).body.rows.find((x) => x.name === 'Zed');
+  assert.deepEqual([zed.rounds[0], zed.place], [{ score: null, judges: 1 }, null]);
+  const { incomplete } = (await call('admin', 'GET', `/api/admin/competitions/${c.id}`)).body;
+  assert.deepEqual(incomplete, [{ competitor: 'Zed', round: 1, missing: ['Bob'] }]);
+});
+test('scans give the final score', async () => {
+  // K adds up to 130, so equal marks of 5 give 650 and 7 give 910.
+  for (const [j, p, r, m] of [[1, 0, 1, 7], [0, 0, 2, 8], [1, 0, 2, 8], [0, 0, 3, 7], [1, 0, 3, 7], [0, 1, 1, 9]]) {
+    nextRead = page(c, j, p, r, m);
+    assert.equal((await approve(await scan())).status, 200);
+  }
+  const { body } = await call('public', 'GET', `/api/results/${c.id}`);
+  assert.equal(body.maxScore, 1300);
+  const zed = body.rows.find((r) => r.name === 'Zed');
+  assert.deepEqual(zed.rounds.map((r) => r.score), [780, 1040, 910]);
+  assert.equal(zed.final, 975);
+  assert.deepEqual(zed.counted, [2, 3]);
+  assert.equal(body.rows[0].name, 'Zed');
+  assert.equal(body.rows[1].final, null); // one judge only
+  assert.equal(body.pin, undefined);
+  assert.equal(body.competition.pin, undefined);
+});
+test('unclear, missing, duplicate and failed pages are never counted', async () => {
+  const good = page(c, 1, 1, 1, 6);
+  nextRead = { ...good, marks: good.marks.map((m, i) => (i === 3 ? { ...m, mark: null } : m)) };
+  assert.match((await scan()).problems[0], /לא נמצא ציון/);
+  nextRead = { ...good, marks: good.marks.map((m, i) => (i === 3 ? { ...m, unclear: true } : m)) };
+  assert.equal((await scan()).status, 'review');
+  nextRead = { ...good, marks: good.marks.map((m) => ({ ...m, mark: 75 })) };
+  assert.equal((await scan()).status, 'review');
+  nextRead = { ...good, competitorId: null };
+  assert.equal((await scan()).status, 'review');
+  nextRead = { ...good, isScoreSheet: false };
+  assert.equal((await scan()).status, 'review');
+  nextRead = page(c, 0, 0, 1, 1);
+  assert.match((await scan()).problems[0], /כבר קיים דף/);
+  nextRead = new Error('boom');
+  assert.equal((await scan()).status, 'review');
+  const { body } = await call('public', 'GET', `/api/results/${c.id}`);
+  assert.equal(body.rows.find((r) => r.name === 'Zed').final, 975);
+});
+test('retake replaces the earlier photo, admin corrects, replaces and discards', async () => {
+  nextRead = page(c, 1, 1, 3, null);
+  const first = await scan();
+  const second = await scan(`?replaces=${first.id}`);
+  assert.equal((await call('judge', 'GET', `/api/judge/sheets/${first.id}`)).body.status, 'discarded');
+  const input = { judgeId: c.judges[0].id, competitorId: c.competitors[0].id, round: 1, date: '2026-12-25',
+    marks: Object.fromEntries(c.exercises.map((e) => [e.id, 7])) };
+  const clash = await call('admin', 'PUT', `/api/admin/sheets/${second.id}`, input);
+  assert.equal(clash.status, 409);
+  assert.ok(clash.body.duplicate);
+  assert.equal((await call('admin', 'PUT', `/api/admin/sheets/${second.id}`, { ...input, replace: true })).status, 200);
+  const zed = async () => (await call('public', 'GET', `/api/results/${c.id}`)).body.rows.find((r) => r.name === 'Zed');
+  assert.equal((await zed()).rounds[0].score, 910);
+  await call('admin', 'POST', `/api/admin/sheets/${second.id}/discard`);
+  assert.deepEqual((await zed()).rounds[0], { score: null, judges: 1 });
+  assert.equal((await call('admin', 'GET', `/api/admin/sheets/${second.id}/image`)).body.length, PNG.length);
+});
+test('admin types results in without a photo', async () => {
+  const url = `/api/admin/competitions/${c.id}/sheets`;
+  const input = { judgeId: c.judges[1].id, competitorId: c.competitors[1].id, round: 2, date: '2026-12-25',
+    marks: Object.fromEntries(c.exercises.map((e) => [e.id, 8])) };
+  assert.equal((await call('judge', 'POST', url, input)).status, 401);
+  const count = () => db.prepare('SELECT COUNT(*) FROM sheets').pluck().get();
+  const before = count();
+  assert.equal((await call('admin', 'POST', url, { ...input, marks: {} })).status, 400);
+  assert.equal(count(), before);
+  const { status, body } = await call('admin', 'POST', url, input);
+  assert.equal(status, 201);
+  assert.equal(body.status, 'accepted');
+  assert.equal(body.hasPhoto, false);
+  assert.equal((await call('admin', 'POST', url, input)).status, 409);
+  assert.equal((await call('admin', 'POST', url, { ...input, replace: true })).status, 201);
+  const row = (await call('public', 'GET', `/api/results/${c.id}`)).body.rows.find((r) => r.id === c.competitors[1].id);
+  assert.deepEqual(row.rounds[1], { score: null, judges: 1 });
+});
+test('a judge can report a waiting page but not undo an approval', async () => {
+  nextRead = page(c, 1, 1, 3, 6);
+  const sheet = await scan();
+  const report = () => call('judge', 'POST', `/api/judge/sheets/${sheet.id}/report`);
+  assert.equal((await report()).body.problems.length, 1);
+  await approve(sheet);
+  assert.equal((await report()).body.status, 'accepted');
+});
+test('results are pushed live', async () => {
+  const res = await fetch(`${base}/api/results/${c.id}/live`);
+  const reader = res.body.getReader();
+  const next = async () => JSON.parse(new TextDecoder().decode((await reader.read()).value).slice(6));
+  assert.equal((await next()).competition.status, 'live');
+  await call('admin', 'PATCH', `/api/admin/competitions/${c.id}`, { status: 'finished' });
+  assert.equal((await next()).competition.status, 'finished');
+  await reader.cancel();
+  assert.equal((await call('judge', 'POST', '/api/judge/sheets', PNG, 'image/png')).status, 409);
+});
+test('exercises, people and PIN rules', async () => {
+  const url = `/api/admin/competitions/${c.id}`;
+  const landing = c.exercises.at(-1);
+  assert.equal((await call('admin', 'DELETE', `${url}/exercises/${landing.id}`)).body.exercises.length, 14);
+  assert.equal((await call('public', 'GET', `/api/results/${c.id}`)).body.maxScore, 1250);
+  assert.equal((await call('admin', 'POST', `${url}/exercises`, { name: 'נחיתה', k: 5 })).body.exercises.at(-1).id, landing.id);
+  assert.equal((await call('admin', 'PATCH', `${url}/exercises/${landing.id}`, { move: -1 })).body.exercises[13].id, landing.id);
+  assert.equal((await call('admin', 'DELETE', `${url}/judges/${c.judges[0].id}`)).status, 409);
+  assert.equal((await call('admin', 'PATCH', url, { rounds: 2 })).status, 409);
+  await call('admin', 'POST', `${url}/pin`);
+  assert.equal((await call('judge', 'GET', '/api/judge/me')).status, 401);
+});
+test('a page with circles is read without AI', async () => {
+  nextRead = new Error('the AI reader must not be used');
+  const n = (await call('admin', 'POST', '/api/admin/competitions', {
+    name: 'Circles', location: '', date: '2026-12-25', rounds: 3, judges: ['Ann', 'Bob'], competitors: ['Zed', 'Dan'],
+  })).body;
+  assert.deepEqual(n.competitors.map((p) => p.number), [1, 2]);
+  const pdf = await call('admin', 'GET', `/api/admin/competitions/${n.id}/circles.pdf`);
+  assert.equal(pdf.body.subarray(0, 5).toString(), '%PDF-');
+  assert.equal((await call('admin', 'GET', `/api/admin/competitions/${n.id}/numbers.pdf`)).status, 200);
+  await call('judge', 'POST', '/api/judge/login', { pin: n.pin });
+  const send = async (answers) => {
+    const image = await photo(readFileSync(new URL('./fixtures/circle-page.png', import.meta.url)), answers, { width: 1200, height: 1600 });
+    const { body } = await call('judge', 'POST', '/api/judge/sheets', image, 'image/jpeg');
+    for (;;) {
+      const sheet = (await call('judge', 'GET', `/api/judge/sheets/${body.id}`)).body;
+      if (sheet.status !== 'processing') return sheet;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  };
+  const answers = { competitor: 2, judge: 1, round: 3, marks: Array(15).fill(7.5) };
+  const other = await send(answers); // the picture shows page 7, which this competition never printed
+  assert.match(other.problems[0], /תחרות אחרת/);
+  db.prepare('UPDATE printed_pages SET id = 7 WHERE competition_id = ?').run(n.id);
+  // Reordering after printing must not mix up the marks.
+  await call('admin', 'PATCH', `/api/admin/competitions/${n.id}/exercises/${n.exercises[0].id}`, { move: 1 });
+  answers.marks[0] = 3;
+  const sheet = await send(answers);
+  assert.deepEqual(sheet.problems, []);
+  assert.deepEqual([sheet.status, sheet.competitor, sheet.judge, sheet.round, sheet.read.by], ['review', 'Dan', 'Ann', 3, 'circles']);
+  assert.equal(sheet.marks.find((m) => m.exerciseId === n.exercises[0].id).mark, 3);
+  assert.equal(sheet.total, 130 * 7.5 - 2 * 4.5);
+  assert.equal((await approve(sheet)).status, 200);
+  // A ready page has its date printed; the day of the scan does not matter.
+  const flights = `/api/admin/competitions/${n.id}/flights.pdf`;
+  const count = async (query) => (await call('admin', 'GET', flights + query)).body.toString('latin1').match(/\/Type \/Page\b/g).length;
+  assert.equal(await count('?date=2027-01-02'), 2 * 2 * 3);
+  assert.equal(await count('?date=2027-01-02&round=2'), 4);
+  assert.equal((await call('admin', 'GET', flights)).status, 400);
+  assert.equal((await call('admin', 'GET', `${flights}?date=2027-01-02&round=4`)).status, 400);
+  db.prepare("UPDATE printed_pages SET id = id + 1000 WHERE competition_id = ? AND flight_date = ''").run(n.id);
+  db.prepare("UPDATE printed_pages SET id = 7 WHERE competition_id = ? AND flight_date != ''").run(n.id);
+  assert.equal((await send({ ...answers, round: 1 })).date, '2027-01-02');
+  const wrong = await send({ ...answers, competitor: 40, extra: [[4, 2]] });
+  assert.equal(wrong.problems.length, 2);
+  assert.equal((await call('admin', 'DELETE', `/api/admin/competitions/${n.id}`)).status, 200);
+});
+test('PDF is one page', async () => {
+  const { body } = await call('admin', 'GET', `/api/admin/competitions/${c.id}/score-sheet.pdf`);
+  assert.equal(body.subarray(0, 5).toString(), '%PDF-');
+  assert.equal(body.toString('latin1').match(/\/Type \/Page\b/g).length, 1);
+});
+test('a competition with pages can be deleted', async () => {
+  assert.equal((await call('admin', 'DELETE', `/api/admin/competitions/${c.id}`)).status, 200);
+  assert.equal(db.prepare('SELECT COUNT(*) FROM marks').pluck().get(), 0);
+});
+test('repeated wrong PINs are blocked', async () => {
+  let last;
+  for (let i = 0; i < 11; i++) last = await call('x', 'POST', '/api/judge/login', { pin: 'nope' });
+  assert.equal(last.status, 429);
+});
+
+test('the real reader sends the photo and maps the answer to ids', async () => {
+  let sent;
+  const stub = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    sent = JSON.parse(Buffer.concat(chunks));
+    const answer = { is_score_sheet: true, judge_written: 'An', judge_number: 1, competitor_written: 'Z',
+      competitor_number: null, round: 1, date: '2026-12-25', unclear_fields: [],
+      marks: [{ exercise_number: 2, mark: 7.5, unclear: false }, { exercise_number: 9, mark: 1, unclear: false }] };
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: sent.model, stop_reason: 'end_turn',
+      stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(answer) }] }));
+  }).listen(0);
+  await new Promise((r) => stub.once('listening', r));
+  const read = createReader(new Anthropic({ apiKey: 'test', baseURL: `http://127.0.0.1:${stub.address().port}` }));
+  const out = await read({ image: PNG, mime: 'image/png', rounds: 2, judges: [{ id: 41, name: 'Ann' }],
+    competitors: [{ id: 51, name: 'Zed' }], exercises: [{ id: 61, name: 'A' }, { id: 62, name: 'B' }] });
+  stub.closeAllConnections();
+  stub.close();
+  assert.equal(sent.messages[0].content[0].source.data, PNG.toString('base64'));
+  assert.equal(sent.output_config.format.type, 'json_schema');
+  assert.equal(out.judgeId, 41);
+  assert.equal(out.competitorId, null);
+  assert.deepEqual(out.marks, [{ exerciseId: 62, mark: 7.5, unclear: false }]);
+});

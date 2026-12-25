@@ -1,0 +1,229 @@
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import bidiFactory from 'bidi-js';
+import PDFDocument from 'pdfkit';
+import { CODE, FINDER, TICK, codeBits, geometry } from './circles.js';
+
+const dejavu = join(dirname(createRequire(import.meta.url).resolve('dejavu-fonts-ttf/package.json')), 'ttf');
+const rubik = fileURLToPath(new URL('./fonts/', import.meta.url));
+// Everything is printed in black and white: no colours and no grey areas.
+const INK = '#000', EDGE = '#777', SOFT = '#333';
+const RTL = /[\u0590-\u08ff]/;
+const bidi = bidiFactory();
+/** The characters in the order they are drawn from left to right. PDFKit has no mixed-direction support. */
+const visual = (s) => bidi.getReorderedString(s, bidi.getEmbeddingLevels(s, 'rtl'));
+
+/** Rubik comes as one file per alphabet. DejaVu covers everything else. */
+const SCRIPTS = [['hebrew', /[\u0590-\u05ff\u20aa]/], ['latin', /[\u0020-\u007e\u00a0-\u00ff\u2013\u2014\u2018-\u201e]/],
+  ['latin-ext', /[\u0100-\u024f]/], ['cyrillic', /[\u0400-\u045f\u0490\u0491]/]];
+const scriptOf = (c) => SCRIPTS.find(([, test]) => test.test(c))?.[0] ?? 'other';
+
+/** Writes one line of text, made smaller until it fits. */
+function writer(doc) {
+  return (text, x, y, width, { font = 'regular', size = 10, align = 'right', color = INK } = {}) => {
+    const s = String(text);
+    const rtl = RTL.test(s);
+    // Hebrew is drawn one character at a time so PDFKit cannot turn the order around again.
+    const parts = [];
+    for (const c of rtl ? visual(s) : s) {
+      const script = scriptOf(c);
+      if (!rtl && parts.at(-1)?.script === script) parts.at(-1).text += c;
+      else parts.push({ script, text: c });
+    }
+    const widthOf = (p) => doc.font(`${font}-${p.script}`).widthOfString(p.text);
+    const measure = () => parts.reduce((sum, p) => sum + widthOf(p), 0);
+    doc.fontSize(size).fillColor(color);
+    let total = measure();
+    while (size > 5 && total > width) { doc.fontSize((size -= 0.5)); total = measure(); }
+    let at = x + { left: 0, center: 0.5, right: 1 }[align] * (width - total);
+    for (const p of parts) {
+      const w = widthOf(p); // also selects the font
+      doc.text(p.text, at, y, { lineBreak: false });
+      at += w;
+    }
+  };
+}
+
+/** A soft box with a small title, for a name or a date. */
+function box(doc, line, label, x, y, w, h, value, align = 'right') {
+  doc.lineWidth(0.7).roundedRect(x, y, w, h, 5).fillAndStroke('#fff', INK);
+  line(label, x + 7, y + 4, w - 14, { size: 7.5, color: INK, align });
+  if (value) line(value, x + 7, y + h / 2 - 2.5, w - 14, { font: 'bold', size: 13.5, align });
+}
+/** The horizontal eight from the app's logo. */
+function logo(doc, x, y, w) {
+  const h = w * 0.42, m = x + w / 2, c = y + h / 2;
+  doc.lineWidth(1.5).strokeColor(INK).moveTo(m, c)
+    .bezierCurveTo(x + w * 0.64, y - h * 0.1, x + w, y - h * 0.15, x + w, c).bezierCurveTo(x + w, y + h * 1.15, x + w * 0.64, y + h * 1.1, m, c)
+    .bezierCurveTo(x + w * 0.36, y - h * 0.1, x, y - h * 0.15, x, c).bezierCurveTo(x, y + h * 1.15, x + w * 0.36, y + h * 1.1, m, c).stroke();
+}
+
+function drawPage(doc, exercises) {
+  const L = 42, W = doc.page.width - 84;
+  const line = writer(doc);
+
+  line('דף שיפוט F2B', L, 34, W, { font: 'bold', size: 20 });
+  logo(doc, L, 38, 38);
+  const field = (label, x, y, width) => box(doc, line, label, x, y, width, 46);
+  const half = (W - 10) / 2;
+  field('מתחרה', L + half - 50, 72, half + 60);
+  field('סבב', L, 72, half - 60);
+  field('שופט', L + half - 50, 124, half + 60);
+  field('תאריך (יום / חודש / שנה)', L, 124, half - 60);
+
+  const top = 184, headH = 22, bottom = doc.page.height - 66;
+  const rowH = Math.min(38, (bottom - top - headH) / Math.max(exercises.length, 1));
+  // Columns from right to left: number, exercise, K, mark.
+  const cols = [30, W - 30 - 50 - 130, 50, 130];
+  const x = cols.map((_, i) => L + W - cols.slice(0, i + 1).reduce((a, w) => a + w, 0));
+  const cell = (text, i, y, h, opt = {}) => {
+    const size = Math.min(opt.size ?? 11, h * 0.55);
+    line(text, x[i] + 6, y + (h - size * 1.17) / 2, cols[i] - 12, { ...opt, size });
+  };
+  doc.roundedRect(L, top, W, headH, 5).fill(INK);
+  ['#', 'תרגיל', 'K', 'ציון (0 עד 10)'].forEach((t, i) =>
+    cell(t, i, top, headH, { font: 'bold', size: 10, color: '#fff', align: i > 1 ? 'center' : 'right' }));
+  exercises.forEach((e, n) => {
+    const y = top + headH + n * rowH;
+    cell(n + 1, 0, y, rowH, { size: 9 });
+    cell(e.name, 1, y, rowH, { size: 12 });
+    cell(e.k, 2, y, rowH, { size: 11, align: 'center' });
+    doc.lineWidth(0.5).strokeColor(EDGE).moveTo(L, y + rowH).lineTo(L + W, y + rowH).stroke();
+  });
+  const end = top + headH + exercises.length * rowH;
+  doc.lineWidth(1.2).strokeColor(INK).rect(x[3], top + headH, cols[3], end - top - headH).stroke();
+  line('יש לכתוב מספר ברור אחד בכל תיבה. תרגיל שלא בוצע: 0. לתיקון ציון, יש למחוק אותו בקו ולכתוב את החדש לידו.',
+    L, doc.page.height - 54, W, { size: 8 });
+}
+
+function newDoc(out, title) {
+  const doc = new PDFDocument({ size: 'A4', margin: 0, info: { Title: title, Language: 'he' } });
+  for (const [name, weight, fallback] of [['regular', 400, 'DejaVuSans.ttf'], ['bold', 700, 'DejaVuSans-Bold.ttf']]) {
+    for (const [script] of SCRIPTS) doc.registerFont(`${name}-${script}`, join(rubik, `rubik-${script}-${weight}.ttf`));
+    doc.registerFont(`${name}-other`, join(dejavu, fallback));
+  }
+  doc.pipe(out);
+  return doc;
+}
+
+/** The page for handwritten numbers, read by AI. */
+export function scoreSheetPdf(out, exercises) {
+  const doc = newDoc(out, 'דף שיפוט F2B');
+  drawPage(doc, exercises);
+  doc.end();
+}
+
+/**
+ * Pages with circles, read by the app itself. `id` is printed as a code and says which exercises are on them.
+ * One page for every flight { judge, competitor, round, date }, or one general page without `flights`.
+ */
+export function circleSheetPdf(out, id, exercises, flights = [null]) {
+  const doc = newDoc(out, 'דפי שיפוט F2B');
+  const line = writer(doc);
+  flights.forEach((flight, i) => {
+    if (i) doc.addPage();
+    drawCirclePage(doc, line, id, exercises, flight);
+  });
+  doc.end();
+}
+
+function drawCirclePage(doc, line, id, exercises, flight) {
+  const g = geometry(exercises.length);
+  const square = (x, y, size, color) => doc.rect(x - size / 2, y - size / 2, size, size).fill(color);
+  for (const [x, y] of FINDER.at) {
+    square(x, y, FINDER.module * 7, '#000');
+    square(x, y, FINDER.module * 5, '#fff');
+    square(x, y, FINDER.module * 3, '#000');
+  }
+  codeBits(id).forEach((bit, i) => bit && doc.rect(CODE.x + i * CODE.cell, CODE.y, CODE.cell + 0.1, CODE.height).fill('#000'));
+  line('דף שיפוט F2B', 455, 27, 80, { font: 'bold', size: 12.5 });
+  logo(doc, 432, 30.5, 19);
+  line(`דף ${id}`, 64, 30, 90, { size: 8, align: 'left', color: SOFT });
+
+  // For people only. The app reads the circles below, not these.
+  box(doc, line, 'שם המתחרה', 364, 60, 175, 41, flight?.competitor.name);
+  box(doc, line, 'שם השופט', 218, 60, 140, 41, flight?.judge.name);
+  box(doc, line, 'תאריך', 124, 60, 88, 41, flight?.date.split('-').reverse().join('/'), 'center');
+  box(doc, line, 'סבב', 56, 60, 62, 41, flight?.round, 'center');
+
+  const ticks = (y) => TICK.x.forEach((x) => square(x, y, TICK.size, '#000'));
+  const circle = (x, y, r, label) => {
+    doc.lineWidth(0.8).circle(x, y, r).fillAndStroke('#fff', '#555');
+    const size = r * (label.length > 1 ? 0.95 : 1.15);
+    line(label, x - r, y - size * 0.6, r * 2, { size, align: 'center', color: '#b8b8b8' }); // pale, so light pencil still stands out
+  };
+  const printed = flight && {
+    tens: Math.floor(flight.competitor.number / 10), ones: flight.competitor.number % 10, judge: flight.judge.number, round: flight.round,
+  };
+  const field = (name, label, first, labelX) => {
+    const f = g.header[name];
+    f.x.forEach((x, i) => {
+      if (printed?.[name] === first + i) doc.circle(x, f.y, f.r).fill('#000');
+      else circle(x, f.y, f.r, String(first + i));
+    });
+    line(label, labelX, f.y - 5, 60, { font: 'bold', size: 8.5 });
+  };
+  field('tens', 'מתחרה: עשרות', 0, 479);
+  field('ones', 'מתחרה: יחידות', 0, 479);
+  field('judge', 'מספר שופט', 1, 235);
+  field('round', 'סבב', 1, 235);
+  ticks(g.header.tens.y);
+  ticks(g.header.ones.y);
+
+  const { rows, top, rowHeight } = g;
+  const end = top + rows.length * rowHeight;
+  doc.lineWidth(0.4).strokeColor(EDGE);
+  rows.slice(1).forEach(({ y }) => doc.moveTo(56, y - rowHeight / 2).lineTo(539, y - rowHeight / 2).stroke());
+  for (const x of [289, 321]) doc.moveTo(x, top).lineTo(x, end).stroke(); // the half point stands apart from the marks
+  doc.lineWidth(0.9).strokeColor(INK).roundedRect(56, 162, 483, end - 162, 6).stroke();
+  doc.roundedRect(56, 162, 483, 20, 6).fill(INK);
+  const head = (text, x, w, align = 'center') => line(text, x, 166.5, w, { font: 'bold', size: 9.5, align, color: '#fff' });
+  head('ציון', 68, 210); head('חצי +', 288, 34); head('K', 322, 24); head('תרגיל', 350, 163, 'right'); head('#', 516, 20);
+  exercises.forEach((e, i) => {
+    const { x: xs, y, r } = rows[i];
+    xs.forEach((x, n) => circle(x, y, r, n === 11 ? '½' : String(n)));
+    ticks(y);
+    line(e.k, 322, y - 6, 24, { font: 'bold', size: 10, align: 'center', color: INK });
+    line(e.name, 350, y - 7, 163, { size: 11.5 });
+    line(i + 1, 516, y - 5.5, 20, { size: 9, align: 'center', color: SOFT });
+  });
+
+  // How to fill a circle, shown and explained.
+  const sample = (x, label, draw) => {
+    doc.lineWidth(0.8).circle(x, 782, 6).fillAndStroke('#fff', '#555');
+    draw(x);
+    line(label, x - 20, 791, 40, { size: 8, align: 'center', color: SOFT });
+  };
+  sample(80, 'נכון', (x) => doc.circle(x, 782, 6).fill('#000'));
+  sample(112, 'לא נכון', (x) => doc.lineWidth(1.3).strokeColor('#000').moveTo(x - 3, 782).lineTo(x - 0.5, 785).lineTo(x + 4, 778).stroke());
+  line('יש למלא עיגול אחד בכל שורה, מלא וכהה. חצי נקודה: למלא גם ½. תרגיל שלא בוצע: 0.', 140, 776, 391, { size: 9 });
+  line('טעות? יש למלא גם את העיגול הנכון ולכתוב את הציון לידו. המנהל יבדוק.' + (flight ? '' : ' מתחרה 1 עד 9: עשרות 0.'), 140, 790, 391, { size: 9 });
+}
+
+/** The numbers judges need for the circles. */
+export function numbersPdf(out, { competition, judges, competitors }) {
+  const doc = newDoc(out, 'מספרי מתחרים ושופטים');
+  const line = writer(doc);
+  const width = doc.page.width - 84;
+  let y = 40;
+  const need = (space) => { if (y + space > doc.page.height - 40) { doc.addPage(); y = 40; } };
+  line(competition.name, 42, y, width, { font: 'bold', size: 20 });
+  logo(doc, 42, y + 4, 38);
+  y += 34;
+  for (const [title, list] of [['שופטים', judges], ['מתחרים', competitors]]) {
+    need(60);
+    line(title, 42, y, width, { font: 'bold', size: 13, color: INK });
+    y += 24;
+    for (const p of list) {
+      need(26);
+      doc.lineWidth(0.7).strokeColor(INK).roundedRect(42 + width - 32, y - 2.5, 32, 19, 5).stroke();
+      line(p.number, 42 + width - 32, y - 1, 32, { font: 'bold', size: 13, align: 'center' });
+      line(p.name, 42, y, width - 44, { size: 12 });
+      doc.lineWidth(0.4).strokeColor(EDGE).moveTo(42, y + 21.5).lineTo(42 + width, y + 21.5).stroke();
+      y += 26;
+    }
+    y += 14;
+  }
+  doc.end();
+}

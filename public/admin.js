@@ -1,0 +1,362 @@
+import { api, h, hero, joined, passwordForm, show, showDate, toast } from './lib.js';
+
+let comp = null;
+let timer = null;
+const lines = (s) => s.split('\n').map((x) => x.trim()).filter(Boolean);
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60e3).toISOString().slice(0, 10);
+
+function failed(err) {
+  if (err.status === 401) login();
+  else toast(err.message, true);
+}
+const act = (fn) => async (e) => {
+  e?.preventDefault?.();
+  try { await fn(e); } catch (err) { failed(err); }
+};
+const field = (label, input) => h('label', { class: 'field' }, h('span', {}, label), input);
+const url = (rest = '') => `/admin/competitions/${comp.id}${rest}`;
+
+function login() {
+  clearInterval(timer);
+  show(passwordForm({
+    title: 'כניסת מנהל', hint: 'הגדרת תחרויות, שופטים ומתחרים.', label: 'סיסמת מנהל',
+    input: { type: 'password', autocomplete: 'current-password' },
+    onSubmit: async (password) => { await api('POST', '/admin/login', { password }); route(); },
+  }));
+}
+
+// ---------- Competition list ----------
+async function home() {
+  const all = await api('GET', '/admin/competitions');
+  show(
+    hero(h('div', { class: 'bar' }, h('h1', {}, 'תחרויות'), h('div', { class: 'actions' }, h('a', { class: 'button', href: '#defaults' }, 'תרגילי ברירת מחדל'), h('a', { class: 'button primary', href: '#new' }, 'תחרות חדשה')))),
+    all.length ? h('ul', { class: 'comps' }, all.map((c) => h('li', {}, h('a', { class: 'card', href: `#c/${c.id}/setup` },
+      h('strong', {}, h('bdi', {}, c.name)),
+      h('span', { class: 'muted' }, joined(c.location, showDate(c.date), c.rounds === 1 ? 'סבב אחד' : `${c.rounds} סבבים`, c.status === 'finished' && 'הסתיימה')),
+      c.toCheck > 0 && h('span', { class: 'badge' }, `${c.toCheck} לאישור`)))))
+      : h('p', { class: 'card empty' }, 'אין עדיין תחרויות. אפשר ליצור את הראשונה.'),
+    h('button', { class: 'link', onclick: act(async () => { await api('POST', '/admin/logout', {}); login(); }) }, 'יציאה'),
+  );
+}
+
+function detailFields(c) {
+  return {
+    name: h('input', { required: true, maxlength: 80, value: c.name ?? '' }),
+    location: h('input', { maxlength: 80, value: c.location ?? '' }),
+    date: h('input', { type: 'date', required: true, value: c.date ?? today() }),
+    rounds: h('input', { type: 'number', min: 1, max: 6, required: true, value: c.rounds ?? 3 }),
+  };
+}
+const detailValues = (f) => ({ name: f.name.value, location: f.location.value, date: f.date.value, rounds: Number(f.rounds.value) });
+
+function createForm() {
+  const f = detailFields({});
+  const judges = h('textarea', { rows: 4, placeholder: 'שם אחד בכל שורה' });
+  const competitors = h('textarea', { rows: 8, placeholder: 'שם אחד בכל שורה' });
+  show(hero(h('a', { href: '#', class: 'back' }, 'כל התחרויות'), h('h1', {}, 'תחרות חדשה')),
+    h('form', { class: 'card grid', onsubmit: act(async () => {
+      const c = await api('POST', '/admin/competitions', { ...detailValues(f), judges: lines(judges.value), competitors: lines(competitors.value) });
+      location.hash = `#c/${c.id}/setup`;
+    }) },
+    field('שם', f.name), field('מקום', f.location), field('תאריך', f.date), field('מספר סבבים', f.rounds),
+    field('שופטים', judges), field('מתחרים', competitors),
+    h('p', { class: 'muted full' }, 'תרגילי ברירת המחדל נוספים אוטומטית. אפשר לשנות אותם, וגם את כל השמות, אחר כך.'),
+    h('button', { class: 'primary full' }, 'יצירת תחרות')));
+}
+
+// ---------- One competition ----------
+function frame(tab, ...content) {
+  const link = (id, label) => h('a', { href: `#c/${comp.id}/${id}`, 'aria-current': tab === id ? 'page' : null }, label);
+  show(hero(h('a', { href: '#', class: 'back' }, 'כל התחרויות'),
+    h('div', { class: 'bar' }, h('h1', {}, h('bdi', {}, comp.name)), h('a', { class: 'button', href: `/?c=${comp.id}`, target: '_blank' }, 'פתיחת התוצאות')),
+    h('nav', { class: 'tabs' }, link('setup', 'הגדרות'), link('exercises', 'תרגילים'), link('print', 'הדפסה'),
+      link('scans', comp.toCheck ? `סריקות (${comp.toCheck})` : 'סריקות'))),
+    ...content);
+}
+/** Runs a change, keeps the returned competition and draws the tab again. */
+const change = (redraw, fn, done) => act(async (e) => {
+  const next = await fn(e);
+  if (!next) return;
+  comp = next;
+  redraw();
+  if (done) toast(done);
+});
+
+function people(kind, title, one) {
+  const box = h('textarea', { rows: 2, placeholder: 'שם אחד בכל שורה', 'aria-label': `הוספת ${title}` });
+  return h('section', { class: 'card' }, h('h2', {}, title, h('small', {}, ` ${comp[kind].length}`)),
+    h('ul', { class: 'rows' }, comp[kind].map((p) => h('li', {}, h('b', { class: 'number', title: 'המספר בדף העיגולים' }, p.number), h('span', {}, h('bdi', {}, p.name)),
+      h('button', { class: 'link', 'aria-label': `שינוי שם: ${p.name}`, onclick: change(setup, async () => {
+        const name = prompt(`שם חדש ל${one}`, p.name);
+        return name && api('PATCH', url(`/${kind}/${p.id}`), { name });
+      }) }, 'שינוי שם'),
+      h('button', { class: 'link danger', 'aria-label': `הסרה: ${p.name}`, onclick: change(setup, async () =>
+        confirm(`להסיר את ${p.name}?`) && api('DELETE', url(`/${kind}/${p.id}`))) }, 'הסרה')))),
+    h('form', { class: 'add', onsubmit: change(setup, async () => {
+      const names = lines(box.value);
+      if (!names.length) return null;
+      if (kind === 'judges' && comp.approved && !confirm('כבר יש דפים מאושרים. ציון של סבב מתפרסם רק כשיש דפים מכל השופטים, לכן סבבים שכבר פורסמו יוסתרו עד שיהיה בהם גם דף של השופט החדש. להוסיף?')) return null;
+      return api('POST', url(`/${kind}`), { names });
+    }) }, box, h('button', {}, 'הוספה')));
+}
+
+function setup() {
+  const f = detailFields(comp);
+  const finished = comp.status === 'finished';
+  const local = ['localhost', '127.0.0.1'].includes(location.hostname); // phones cannot open this address
+  frame('setup',
+    h('section', { class: 'card pinbox' }, h('div', {}, h('h2', {}, 'סיסמת שופטים'), h('output', {}, comp.pin),
+      h('p', { class: 'muted' }, 'השופטים פותחים בטלפון את ', local ? 'כתובת ה-Wi-Fi שמוצגת בהפעלת השרת, בתוספת ' : '', h('b', { dir: 'ltr' }, local ? '/judge' : `${location.host}/judge`),
+        ' ומזינים את 4 הספרות האלה.')),
+      h('button', { onclick: change(setup, async () =>
+        confirm('ליצור סיסמת שופטים חדשה? שופטים שכבר נכנסו יצטרכו להזין את הסיסמה החדשה.') && api('POST', url('/pin'), {}), 'נוצרה סיסמה חדשה') }, 'סיסמה חדשה')),
+    h('div', { class: 'cols' }, people('judges', 'שופטים', 'שופט'), people('competitors', 'מתחרים', 'מתחרה')),
+    h('form', { class: 'card grid', onsubmit: change(setup, () => api('PATCH', url(), detailValues(f)), 'נשמר') },
+      h('h2', { class: 'full' }, 'פרטים'), field('שם', f.name), field('מקום', f.location), field('תאריך', f.date), field('מספר סבבים', f.rounds),
+      h('button', { class: 'full' }, 'שמירת הפרטים')),
+    h('section', { class: 'card' }, h('h2', {}, finished ? 'התחרות הסתיימה' : 'סיום התחרות'),
+      h('p', { class: 'muted' }, finished ? 'שופטים לא יכולים להוסיף דפים. סבב שלא הוטס נספר כ-0. כדי להוסיף דפים יש לפתוח את התחרות מחדש.'
+        : 'אי אפשר יהיה לסרוק דפים נוספים והטבלה תסומן כסופית. סבב שלא הוטס ייספר כ-0.'),
+      h('div', { class: 'actions' },
+        h('button', { onclick: change(setup, async () => {
+          if (!finished && comp.toCheck && !confirm(`${comp.toCheck} דפים עדיין ממתינים לאישור ולא ייספרו. לסיים בכל זאת?`)) return null;
+          if (!finished && comp.incomplete.length && !confirm(`ב-${comp.incomplete.length} טיסות חסרים דפים מאושרים של חלק מהשופטים. הטיסות האלה ייספרו כ-0. לסיים בכל זאת?`)) return null;
+          return api('PATCH', url(), { status: finished ? 'live' : 'finished' });
+        }) }, finished ? 'פתיחה מחדש' : 'סיום התחרות'),
+        h('button', { class: 'link danger', onclick: act(async () => {
+          if (prompt(`כל הדפים, התמונות והציונים יימחקו, ואי אפשר לבטל את הפעולה.\nכדי למחוק יש להקליד את שם התחרות: ${comp.name}`)?.trim() !== comp.name) return;
+          await api('DELETE', url());
+          location.hash = '#';
+        }) }, 'מחיקת התחרות'))));
+}
+
+/** An exercise list that can be edited. Used for one competition and for the default list. */
+function exerciseEditor(list, { hint, edit, move, remove, add }) {
+  const name = h('input', { required: true, maxlength: 80 });
+  const k = h('input', { type: 'number', step: 'any', min: 0.1, max: 100, required: true });
+  return h('section', { class: 'card' }, h('p', { class: 'muted' }, hint),
+    h('ol', { class: 'rows exercises' }, list.map((e, i) => {
+      const n = h('input', { value: e.name, maxlength: 80, 'aria-label': `שם תרגיל ${i + 1}` });
+      const f = h('input', { value: e.k, type: 'number', step: 'any', min: 0.1, max: 100, 'aria-label': `K של ${e.name}` });
+      n.addEventListener('change', edit(i, () => ({ name: n.value })));
+      f.addEventListener('change', edit(i, () => ({ k: Number(f.value) })));
+      return h('li', {}, n, h('span', { class: 'k' }, 'K', f),
+        h('button', { class: 'icon', disabled: i === 0, 'aria-label': `הזזת ${e.name} למעלה`, onclick: move(i, -1) }, '↑'),
+        h('button', { class: 'icon', disabled: i === list.length - 1, 'aria-label': `הזזת ${e.name} למטה`, onclick: move(i, 1) }, '↓'),
+        h('button', { class: 'link danger', 'aria-label': `הסרה: ${e.name}`, onclick: remove(i) }, 'הסרה'));
+    })),
+    h('form', { class: 'add inline', onsubmit: add(() => ({ name: name.value, k: Number(k.value) })) },
+      field('תרגיל חדש', name), field('K', k), h('button', {}, 'הוספה')));
+}
+const maxScore = (list) => Math.round(list.reduce((s, e) => s + e.k * 10, 0) * 100) / 100;
+
+function exercises() {
+  const list = comp.exercises;
+  const patch = (i, body, message) => change(exercises, () => api('PATCH', url(`/exercises/${list[i].id}`), body()), message);
+  frame('exercises', exerciseEditor(list, {
+    hint: `הניקוד לטיסה הוא סכום הציונים כפול K. הניקוד המרבי הוא ${maxScore(list)}. כל שינוי כאן מחשב מיד מחדש את כל התוצאות. תרגיל שנוסף אחרי טיסה נספר בה כ-0. אחרי שינוי יש להדפיס דפי שיפוט חדשים.`,
+    edit: (i, body) => patch(i, body, 'נשמר'),
+    move: (i, by) => patch(i, () => ({ move: by })),
+    remove: (i) => change(exercises, async () =>
+      confirm(`להסיר את ${list[i].name}? התרגיל לא ייספר עוד באף ניקוד בתחרות הזאת.`) && api('DELETE', url(`/exercises/${list[i].id}`))),
+    add: (body) => change(exercises, () => api('POST', url('/exercises'), body()), 'התרגיל נוסף'),
+  }));
+}
+
+/** The exercises every new competition starts with. */
+async function defaults() {
+  const draw = (list) => {
+    const save = (next, message) => act(async () => {
+      const wanted = next();
+      if (!wanted) return;
+      try { draw(await api('PUT', '/admin/default-exercises', { exercises: wanted })); } catch (err) { draw(list); throw err; }
+      toast(message);
+    });
+    show(hero(h('a', { href: '#', class: 'back' }, 'כל התחרויות'), h('h1', {}, 'תרגילי ברירת מחדל')),
+      exerciseEditor(list, {
+        hint: `כל תחרות חדשה מתחילה עם התרגילים האלה. הניקוד המרבי הוא ${maxScore(list)}. שינוי כאן לא משפיע על תחרויות קיימות.`,
+        edit: (i, body) => save(() => list.map((e, n) => (n === i ? { ...e, ...body() } : e)), 'נשמר'),
+        move: (i, by) => save(() => { const next = [...list]; next.splice(i + by, 0, ...next.splice(i, 1)); return next; }, 'נשמר'),
+        remove: (i) => save(() => confirm(`להסיר את ${list[i].name} מרשימת ברירת המחדל?`) && list.filter((_, n) => n !== i), 'התרגיל הוסר'),
+        add: (body) => save(() => [...list, body()], 'התרגיל נוסף'),
+      }));
+  };
+  draw(await api('GET', '/admin/default-exercises'));
+}
+
+function print() {
+  const count = comp.exercises.length;
+  if (!count) return frame('print', h('p', { class: 'card empty' }, 'יש להוסיף תרגילים קודם.'));
+  const open = (file, label) => h('a', { class: 'button', href: `/api${url(`/${file}.pdf`)}`, target: '_blank' }, label);
+  const perRound = comp.judges.length * comp.competitors.length;
+  const pages = h('p', { class: 'muted' });
+  const round = h('select', { name: 'round', onchange: () => update() }, h('option', { value: '' }, 'כל הסבבים'),
+    Array.from({ length: comp.rounds }, (_, i) => h('option', { value: i + 1 }, `סבב ${i + 1}`)));
+  const update = () => { pages.textContent = `${perRound * (round.value ? 1 : comp.rounds)} דפים: ${comp.judges.length} שופטים × ${comp.competitors.length} מתחרים${round.value || comp.rounds === 1 ? '' : ` × ${comp.rounds} סבבים`}.`; };
+  update();
+  frame('print',
+    h('section', { class: 'card' }, h('h2', {}, 'דפים מוכנים עם עיגולים ', h('span', { class: 'badge accepted' }, 'סריקה חינם')),
+      h('p', { class: 'muted' }, 'דף לכל שופט, לכל מתחרה ולכל סבב. השמות, התאריך והסבב כבר מלאים, והשופט ממלא רק את הציונים. הדפים מסודרים לפי סבב, ובכל סבב ערימה לכל שופט.'),
+      perRound ? h('form', { class: 'grid', action: `/api${url('/flights.pdf')}`, target: '_blank' },
+        field('סבב', round), field('תאריך', h('input', { type: 'date', name: 'date', required: true, value: comp.date })),
+        h('div', { class: 'full' }, pages, h('div', { class: 'actions' }, h('button', { class: 'primary' }, 'יצירת הדפים'))))
+        : h('p', {}, 'יש להוסיף קודם שופטים ומתחרים.'),
+      h('p', { class: 'muted' }, 'אחרי שינוי בשופטים, במתחרים או בתרגילים יש להדפיס דפים חדשים.')),
+    h('section', { class: 'card' }, h('h2', {}, 'דף ריק עם עיגולים'),
+      h('p', { class: 'muted' }, 'דף רזרבי, בלי שמות ותאריך. השופט ממלא גם את מספר המתחרה, מספר השופט והסבב לפי רשימת המספרים.'),
+      h('div', { class: 'actions' }, open('circles', 'דף ריק'), open('numbers', 'רשימת מספרים'))),
+    h('section', { class: 'card' }, h('h2', {}, 'דף לכתב יד'),
+      h('p', { class: 'muted' }, 'השופט כותב את הציונים במספרים. קריאה אוטומטית של הדף הזה דורשת חשבון AI בתשלום. בלי חשבון, מקלידים את הציונים ליד התמונה.'),
+      h('div', { class: 'actions' }, open('score-sheet', 'דף לכתב יד'))));
+}
+
+const STATUS = { processing: 'בקריאה', accepted: 'אושר', review: 'ממתין לאישור', discarded: 'הוסר' };
+const ORDER = { review: 0, processing: 1, accepted: 2, discarded: 3 };
+let missingOpen = false; // the list is redrawn every few seconds and must stay open
+const missingPages = () => comp.incomplete.length > 0 && h('details', { class: 'card missing', open: missingOpen, ontoggle: (e) => { missingOpen = e.target.open; } },
+  h('summary', {}, comp.incomplete.length === 1 ? 'טיסה אחת מחכה לדפים של כל השופטים' : `${comp.incomplete.length} טיסות מחכות לדפים של כל השופטים`),
+  h('ul', { class: 'rows' }, comp.incomplete.map((f) => h('li', {}, h('b', { class: 'number' }, f.round), h('span', {}, h('strong', {}, h('bdi', {}, f.competitor)),
+    h('small', { class: 'muted' }, 'חסר דף מאושר: ', joined(...f.missing)))))),
+  h('p', { class: 'muted note' }, 'המספר הוא הסבב. הציון שלו יתפרסם אחרי אישור כל הדפים.'));
+async function scans() {
+  const sheets = await api('GET', url('/sheets'));
+  // Waiting pages first, the oldest on top. Everything else, the newest on top.
+  sheets.sort((a, b) => ORDER[a.status] - ORDER[b.status] || (a.status === 'review' ? a.id - b.id : b.id - a.id));
+  frame('scans',
+    h('div', { class: 'bar' }, h('p', { class: 'muted' }, 'ציון של סבב מתפרסם רק אחרי אישור הדפים של כל השופטים.'),
+      h('a', { class: 'button primary', href: `#c/${comp.id}/manual` }, 'הזנה ידנית')),
+    missingPages(),
+    sheets.length ? h('ul', { class: 'comps' }, sheets.map((s) => h('li', {},
+      h('a', { class: `card sheet ${s.status}`, href: `#c/${comp.id}/scan/${s.id}` },
+        h('strong', {}, h('bdi', {}, s.competitor ?? 'מתחרה לא ידוע')),
+        h('span', { class: 'muted' }, joined(s.round && `סבב ${s.round}`, s.judge && `שופט: ${s.judge}`, !s.hasPhoto && 'הוזן ידנית',
+          new Date(s.createdAt).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }))),
+        s.status === 'accepted' && h('span', { class: 'points' }, s.total.toFixed(1)),
+        s.status === 'review' && s.problems.length > 0 && h('span', { class: 'badge review' }, 'דורש תיקון'),
+        h('span', { class: `badge ${s.status === 'review' ? 'waiting' : s.status}` }, STATUS[s.status])))))
+      : h('p', { class: 'card empty' }, 'אין עדיין דפים. הם יופיעו כאן ברגע ששופט יסרוק דף.'));
+}
+
+/** The fields of one page. Used to approve a scan, to correct a page and to type results in by hand. */
+function sheetFields(s) {
+  const choose = (list, value) => {
+    const el = h('select', { required: true }, h('option', { value: '' }, 'בחירה…'), list.map((x) => h('option', { value: x.id }, x.name)));
+    el.value = value ?? '';
+    return el;
+  };
+  const judge = choose(comp.judges, s.judgeId);
+  const competitor = choose(comp.competitors, s.competitorId);
+  const round = choose(Array.from({ length: comp.rounds }, (_, i) => ({ id: i + 1, name: String(i + 1) })), s.round);
+  const date = h('input', { type: 'date', required: true, value: s.date ?? '' });
+  const total = h('output');
+  const inputs = s.marks.map((m) => h('input', { type: 'number', min: 0, max: 10, step: 'any', required: true, inputmode: 'decimal', value: m.mark ?? '',
+    'aria-label': `ציון: ${m.name}`, class: s.problems.some((p) => p.startsWith(`${m.name}:`)) ? 'flag' : null, oninput: () => sum() }));
+  const sum = () => { total.textContent = s.marks.reduce((t, m, i) => t + Number(inputs[i].value) * m.k, 0).toFixed(1); };
+  sum();
+  const circles = s.read?.by === 'circles';
+  const asRead = (value, label = circles ? 'סומן בדף: ' : 'ה-AI קרא: ') => s.read && h('small', { class: 'muted' }, label, h('bdi', {}, value || 'לא נמצא'));
+  return {
+    nodes: [
+      h('div', { class: 'grid' },
+        h('div', {}, field('מתחרה', competitor), asRead(s.read?.competitor)), h('div', {}, field('שופט', judge), asRead(s.read?.judge)),
+        h('div', {}, field('סבב', round), asRead(s.read?.round && String(s.read.round))), h('div', {}, field('תאריך', date), asRead(showDate(s.read?.date), circles ? (s.read.datePrinted ? 'מודפס בדף: ' : 'יום הסריקה: ') : undefined))),
+      h('table', { class: 'marktable' },
+        h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'תרגיל'), h('th', {}, 'K'), s.read && h('th', {}, circles ? 'נקרא' : 'AI'), h('th', {}, 'ציון'))),
+        h('tbody', {}, s.marks.map((m, i) => h('tr', {}, h('td', {}, i + 1), h('td', {}, m.name), h('td', {}, m.k),
+          s.read && h('td', { class: m.read === null || m.unclear ? 'ai unsure' : 'ai' }, m.read ?? '–', m.unclear && ' ?'), h('td', {}, inputs[i]))))),
+      h('p', { class: 'total' }, total, h('small', {}, ' נקודות')),
+    ],
+    /** Sends the page. Returns false if the admin chose not to replace an earlier one. */
+    async send(method, path) {
+      const body = { judgeId: judge.value, competitorId: competitor.value, round: round.value, date: date.value,
+        marks: Object.fromEntries(s.marks.map((m, i) => [m.exerciseId, Number(inputs[i].value)])) };
+      try { await api(method, path, body); } catch (err) {
+        if (!err.data?.duplicate) throw err;
+        if (!confirm(`${err.message}\nלהחליף את הדף הקודם בדף הזה?`)) return false;
+        await api(method, path, { ...body, replace: true });
+      }
+      return true;
+    },
+    clear() {
+      competitor.value = '';
+      inputs.forEach((x) => { x.value = ''; });
+      sum();
+      competitor.focus();
+    },
+  };
+}
+
+function manual() {
+  const fields = sheetFields({ date: comp.date, problems: [], read: null,
+    marks: comp.exercises.map((e) => ({ exerciseId: e.id, name: e.name, k: e.k, mark: null })) });
+  frame('scans', h('a', { href: `#c/${comp.id}/scans`, class: 'back' }, 'חזרה לסריקות'),
+    h('form', { class: 'card manual', onsubmit: act(async () => {
+      if (!await fields.send('POST', url('/sheets'))) return;
+      toast('התוצאה נשמרה');
+      fields.clear(); // the judge, round and date stay for the next competitor
+      scrollTo(0, 0);
+    }) }, h('h2', {}, 'הזנת תוצאה ידנית'),
+    h('p', { class: 'muted' }, 'הציונים של שופט אחד לטיסה אחת. אין צורך באישור נוסף. תרגיל שלא בוצע: 0.'),
+    fields.nodes, h('div', { class: 'actions' }, h('button', { class: 'primary' }, 'שמירה'))));
+}
+
+async function scanDetail(id) {
+  const all = await api('GET', url('/sheets'));
+  const s = all.find((x) => x.id === id);
+  const back = () => { location.hash = `#c/${comp.id}/scans`; };
+  if (!s) return back();
+  // After a decision, go straight to the next waiting page.
+  const next = all.filter((x) => x.status === 'review' && x.id !== id).sort((a, b) => a.id - b.id)[0];
+  const forward = () => { if (s.status === 'review' && next) location.hash = `#c/${comp.id}/scan/${next.id}`; else back(); };
+  const fields = sheetFields(s);
+  const src = `/api/admin/sheets/${s.id}/image`;
+  frame('scans',
+    h('div', { class: 'bar' }, h('a', { href: `#c/${comp.id}/scans`, class: 'back' }, 'חזרה לסריקות'),
+      h('span', { class: `badge ${s.status === 'review' ? 'waiting' : s.status}` }, STATUS[s.status])),
+    s.problems.length > 0 && h('ul', { class: 'card problems' }, s.problems.map((p) => h('li', {}, p))),
+    h('div', { class: s.hasPhoto ? 'review' : null },
+      s.hasPhoto && h('a', { href: src, target: '_blank', class: 'photo' }, h('img', { src, alt: 'צילום דף השיפוט. נפתח בגודל מלא.' })),
+      s.status === 'processing' ? h('p', { class: 'card' }, 'הדף עדיין בקריאה.') :
+      h('form', { class: 'card', onsubmit: act(async () => {
+        if (!await fields.send('PUT', `/admin/sheets/${s.id}`)) return;
+        toast('הדף אושר');
+        forward();
+      }) }, fields.nodes,
+      h('div', { class: 'actions' },
+        h('button', { class: 'primary' }, s.status === 'accepted' ? 'שמירת השינויים' : 'אישור הדף'),
+        s.status === 'review' && s.hasPhoto && h('button', { type: 'button', onclick: act(async () => { await api('POST', `/admin/sheets/${s.id}/read-again`, {}); back(); }) }, 'קריאה חוזרת'),
+        s.status !== 'discarded' && h('button', { type: 'button', class: 'link danger', onclick: act(async () => {
+          if (!confirm('להסיר את הדף? הוא לא ייספר, אבל עדיין יופיע ברשימה.')) return;
+          await api('POST', `/admin/sheets/${s.id}/discard`, {});
+          forward();
+        }) }, 'הסרת הדף')))));
+}
+
+async function route() {
+  clearInterval(timer);
+  try {
+    const [, id, tab, sub] = /^#c\/(\d+)\/(\w+)(?:\/(\d+))?/.exec(location.hash) ?? [];
+    if (location.hash === '#defaults') return await defaults();
+    if (!id) return location.hash === '#new' ? (await api('GET', '/admin/competitions'), createForm()) : await home();
+    comp = await api('GET', `/admin/competitions/${id}`);
+    if (tab === 'exercises') exercises();
+    else if (tab === 'print') print();
+    else if (tab === 'manual') manual();
+    else if (tab === 'scan') await scanDetail(Number(sub));
+    else if (tab === 'scans') {
+      await scans();
+      timer = setInterval(act(async () => {
+        const next = await api('GET', url());
+        if (!/\/scans$/.test(location.hash)) return;
+        comp = next;
+        await scans();
+      }), 4000);
+    } else setup();
+  } catch (err) {
+    if (err.status === 404) location.hash = '#';
+    else if (err.status === 401) login();
+    else show(h('div', { class: 'card empty' }, h('p', {}, err.message), h('button', { onclick: route }, 'ניסיון נוסף')));
+  }
+}
+addEventListener('hashchange', () => { scrollTo(0, 0); route(); });
+route();

@@ -1,0 +1,60 @@
+/** Build an element: h('div', { class: 'x', onclick: fn }, child, 'text') */
+export function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props ?? {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value' || k === 'checked') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  return el;
+}
+export const main = document.getElementById('main');
+export const show = (...nodes) => main.replaceChildren(...nodes.flat().filter(Boolean));
+
+export async function api(method, path, body, type) {
+  let res;
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      headers: body === undefined ? {} : { 'content-type': type ?? 'application/json' },
+      body: body === undefined ? undefined : type ? body : JSON.stringify(body),
+    });
+  } catch {
+    throw Object.assign(new Error('אין חיבור לשרת. יש לבדוק את הקליטה ולנסות שוב.'), { status: 0 });
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error ?? 'אירעה תקלה.'), { status: res.status, data });
+  return data;
+}
+
+let toastTimer;
+export function toast(message, isError = false) {
+  const el = document.getElementById('toast');
+  el.textContent = message;
+  el.className = isError ? 'on error' : 'on';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, isError ? 7000 : 3000);
+}
+export const showDate = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
+/** The blue area at the top of a page. */
+export const hero = (...nodes) => h('section', { class: 'hero' }, nodes);
+/** Joins parts with dots. Each part keeps its own text direction, so names and dates do not mix. */
+export const joined = (...parts) => parts.filter(Boolean).flatMap((p, i) => [i > 0 && ' · ', h('bdi', {}, p)]);
+export const showScore = (n) => (n === null ? '–' : n.toFixed(2));
+
+export function passwordForm({ title, hint, label, input, onSubmit }) {
+  const error = h('p', { class: 'form-error', role: 'alert' });
+  const field = h('input', { id: 'pw', required: true, ...input });
+  const button = h('button', { class: 'primary' }, 'המשך');
+  return h('form', { class: 'card login', onsubmit: async (e) => {
+    e.preventDefault();
+    error.textContent = '';
+    button.disabled = true;
+    try { await onSubmit(field.value.trim()); } catch (err) { error.textContent = err.message; field.select(); }
+    button.disabled = false;
+  } }, h('h1', {}, title), h('p', { class: 'muted' }, hint), h('label', { for: 'pw' }, label), field, error, button);
+}
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
