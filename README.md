@@ -27,6 +27,11 @@ For that on your own computer, `ant auth login` also works instead of a key
 
 ## Put it online
 
+**Render** (simplest): open https://render.com/deploy?repo=https://github.com/talgoldman2/f2b_competition, choose a long admin password and confirm.
+The settings are in `render.yaml`: one small paid server and a 1 GB disk for the database.
+
+**Any other host:**
+
 Judges on mobile data and the public need a server on the internet with HTTPS. Any host that runs Docker works,
 if it has a **persistent disk mounted at `/data`** (without it, all data is lost on every restart).
 Set `ADMIN_PASSWORD` and `TRUST_PROXY=1` (and `ANTHROPIC_API_KEY` for handwriting). Run exactly one instance.

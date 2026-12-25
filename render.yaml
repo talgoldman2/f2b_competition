@@ -1,0 +1,23 @@
+# Runs the app on https://render.com. See "Put it online" in README.md.
+services:
+  - type: web
+    name: f2b-competition
+    runtime: node
+    plan: starter # the free plan has no disk, so all results would be lost on every restart
+    region: frankfurt
+    buildCommand: npm ci
+    startCommand: node server/index.js
+    healthCheckPath: /api/health
+    disk:
+      name: f2b-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATA_DIR
+        value: /var/data
+      - key: TRUST_PROXY
+        value: "1"
+      - key: ADMIN_PASSWORD
+        sync: false # Render asks for it. Never write it in this file.
