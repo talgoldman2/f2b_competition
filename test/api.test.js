@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import test, { after, before } from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
 import { createApp } from '../server/app.js';
-import { openDb } from '../server/db.js';
+import { blankPageId, openDb, printedPage } from '../server/db.js';
 import { createReader } from '../server/reader.js';
 import { photo } from './photo.js';
 
@@ -220,8 +220,9 @@ test('a page with circles is read without AI', async () => {
   };
   const answers = { competitor: 2, judge: 1, round: 3, marks: Array(15).fill(7.5) };
   const other = await send(answers); // the picture shows page 7, which this competition never printed
-  assert.match(other.problems[0], /תחרות אחרת/);
-  db.prepare('UPDATE printed_pages SET id = 7 WHERE competition_id = ?').run(n.id);
+  assert.match(other.problems[0], /לא מוכר/);
+  const list = n.exercises.map((e) => e.id);
+  db.prepare('INSERT INTO printed_pages (id, competition_id, exercise_ids) VALUES (7, ?, ?)').run(n.id, JSON.stringify(list)); // a blank page from before
   // Reordering after printing must not mix up the marks.
   await call('admin', 'PATCH', `/api/admin/competitions/${n.id}/exercises/${n.exercises[0].id}`, { move: 1 });
   answers.marks[0] = 3;
@@ -243,7 +244,49 @@ test('a page with circles is read without AI', async () => {
   assert.equal((await send({ ...answers, round: 1 })).date, '2027-01-02');
   const wrong = await send({ ...answers, competitor: 40, extra: [[4, 2]] });
   assert.equal(wrong.problems.length, 2);
+  // The same ready page in another competition is refused.
+  const m = (await call('admin', 'POST', '/api/admin/competitions', {
+    name: 'Second', location: '', date: '2026-12-25', rounds: 3, judges: ['Eve'], competitors: ['Kim', 'Lee'],
+  })).body;
+  await call('judge', 'POST', '/api/judge/login', { pin: m.pin });
+  assert.match((await send(answers)).problems[0], /תחרות אחרת/);
+  // A blank page is welcome, and its marks go to the exercises of the same name, in any order.
+  db.prepare("UPDATE printed_pages SET flight_date = '' WHERE id = 7").run();
+  await call('admin', 'PATCH', `/api/admin/competitions/${m.id}/exercises/${m.exercises[1].id}`, { move: -1 });
+  const elsewhere = await send({ ...answers, marks: Array.from({ length: 15 }, (_, i) => i / 2) });
+  assert.deepEqual([elsewhere.problems, elsewhere.competitor, elsewhere.judge], [[], 'Lee', 'Eve']);
+  const printed = JSON.parse(db.prepare('SELECT exercise_ids FROM printed_pages WHERE id = 7').pluck().get())
+    .map((id) => n.exercises.find((e) => e.id === id).name);
+  for (const x of elsewhere.marks) assert.equal(x.mark, printed.indexOf(x.name) / 2);
   assert.equal((await call('admin', 'DELETE', `/api/admin/competitions/${n.id}`)).status, 200);
+  assert.equal((await call('admin', 'DELETE', `/api/admin/competitions/${m.id}`)).status, 200);
+});
+test('blank pages fit every competition', async () => {
+  const make = async (name) => (await call('admin', 'POST', '/api/admin/competitions', { name, location: '', date: '2026-12-25', rounds: 1, judges: ['J'], competitors: ['P'] })).body;
+  const [a, b] = [await make('A'), await make('B')];
+  const ids = (x) => x.exercises.map((e) => e.id);
+  const code = blankPageId(db, a.exercises);
+  assert.ok(code >= 2 ** 17 && code < 2 ** 18);
+  assert.equal(blankPageId(db, b.exercises), code);
+  assert.deepEqual(printedPage(db, b.id, code), { exerciseIds: ids(b), date: '' });
+  // Another list: the exercises that exist here are filled in, the others are left out, and the admin is told.
+  const odd = blankPageId(db, [{ id: 90001, name: 'Only there' }, { id: 90002, name: ` ${b.exercises[4].name} ` }]);
+  const mixed = printedPage(db, b.id, odd);
+  assert.deepEqual(mixed.exerciseIds, [null, ids(b)[4]]);
+  assert.match(mixed.note, /רשימת תרגילים אחרת/);
+  // A new name after printing.
+  await call('admin', 'PATCH', `/api/admin/competitions/${b.id}/exercises/${ids(b)[0]}`, { name: 'Renamed' });
+  assert.deepEqual(printedPage(db, b.id, code).exerciseIds, ids(b));
+  // Deleting the competition that printed the page changes nothing.
+  await call('admin', 'DELETE', `/api/admin/competitions/${b.id}`);
+  assert.deepEqual(printedPage(db, a.id, code).exerciseIds, ids(a));
+  // Pages from another server.
+  const foreign = (n) => (1 << 17) | (n << 12) | 1;
+  const same = printedPage(db, a.id, foreign(15));
+  assert.deepEqual(same.exerciseIds, ids(a));
+  assert.match(same.note, /לא מוכרת/);
+  assert.deepEqual(printedPage(db, a.id, foreign(3)).exerciseIds, [null, null, null]);
+  await call('admin', 'DELETE', `/api/admin/competitions/${a.id}`);
 });
 test('PDF is one page', async () => {
   const { body } = await call('admin', 'GET', `/api/admin/competitions/${c.id}/score-sheet.pdf`);

@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createAuth, createLimiter } from './auth.js';
-import { MAX_PEOPLE, activeExercises, addPerson, circlePageId, defaultExercises, getSecret, incompleteFlights, listOf, newPin, results, setDefaultExercises } from './db.js';
+import { MAX_PEOPLE, activeExercises, addPerson, blankPageId, circlePageId, defaultExercises, getSecret, incompleteFlights, listOf, newPin, results, setDefaultExercises } from './db.js';
 import { circleSheetPdf, numbersPdf, scoreSheetPdf } from './pdf.js';
 import { createSheets, isDate } from './sheets.js';
 
@@ -298,7 +298,7 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
     res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="f2b-${path}.pdf"` });
     draw(res, req.competition.id, exercises, req);
   });
-  pdf('circles', (res, cid, exercises) => circleSheetPdf(res, circlePageId(db, cid, exercises), exercises));
+  pdf('circles', (res, cid, exercises) => circleSheetPdf(res, blankPageId(db, exercises), exercises));
   // A ready page for every flight and judge. In the order they are used: round, then a pile for each judge.
   pdf('flights', (res, cid, exercises, req) => circleSheetPdf(res, circlePageId(db, cid, exercises, req.query.date), exercises, req.flights), (req) => {
     const { id, rounds } = req.competition;

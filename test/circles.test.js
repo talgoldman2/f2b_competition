@@ -9,7 +9,7 @@ const PAGE = readFileSync(new URL('./fixtures/circle-page.png', import.meta.url)
 const marks = [7.5, 0, 10, 6, 5.5, 8, 9.5, 0.5, 1, 2.5, 3, 4.5, 7, 8.5, 9];
 const answers = { competitor: 12, judge: 10, round: 3, marks };
 const ids = marks.map((_, i) => 100 + i);
-const read = (image) => readCircles(image, (id) => (id === 7 ? ids : null));
+const read = (image) => readCircles(image, (id) => { assert.equal(id, 7); return ids; });
 
 const looks = {
   'straight photo': {},
@@ -38,7 +38,7 @@ test('circles: cut-off, unknown and other pages', async () => {
   const good = await photo(PAGE, answers);
   const cut = await sharp(good).extract({ left: 0, top: 0, width: 1500, height: 1500 }).toBuffer();
   await assert.rejects(read(cut), PageError);
-  await assert.rejects(readCircles(good, () => null), PageError);
+  await assert.rejects(readCircles(good, () => { throw new PageError('other'); }), PageError);
   assert.equal(await read(await sharp({ create: { width: 800, height: 1000, channels: 3, background: '#eee' } }).jpeg().toBuffer()), null);
   assert.equal(await read(Buffer.from('not a picture')), null);
 });

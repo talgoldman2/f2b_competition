@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { randomBytes, randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { finalScore, flightScore, rank, roundScore } from './scoring.js';
@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS sheet_images (
   data BLOB NOT NULL
 );
 -- Every printed version of the page with circles: which exercises were on it, in order, and the printed date
--- ('' on the general page, which has no date).
+-- ('' on blank pages from before they got codes of their own, see blank_pages).
 -- The id is printed on the page as a code, so pages printed before a change are still read correctly.
 CREATE TABLE IF NOT EXISTS printed_pages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -93,6 +93,12 @@ CREATE TABLE IF NOT EXISTS printed_pages (
   exercise_ids TEXT NOT NULL,
   flight_date TEXT NOT NULL DEFAULT '',
   UNIQUE (competition_id, exercise_ids, flight_date)
+);
+-- The exercise lists of blank pages. Not tied to a competition: a blank page can be used in any of them.
+CREATE TABLE IF NOT EXISTS blank_pages (
+  code INTEGER PRIMARY KEY,
+  names TEXT NOT NULL,
+  exercise_ids TEXT NOT NULL
 );
 `;
 
@@ -164,15 +170,64 @@ export function addPerson(db, table, competitionId, name) {
   return true;
 }
 
-/** The printed code for the current exercise list and date. The same page always gets the same code. */
-export function circlePageId(db, competitionId, exercises, date = '') {
+/** The code for ready pages with the current exercise list and date. The same page always gets the same code. */
+export function circlePageId(db, competitionId, exercises, date) {
   const ids = JSON.stringify(exercises.map((e) => e.id));
   db.prepare('INSERT OR IGNORE INTO printed_pages (competition_id, exercise_ids, flight_date) VALUES (?, ?, ?)').run(competitionId, ids, date);
   return db.prepare('SELECT id FROM printed_pages WHERE competition_id = ? AND exercise_ids = ? AND flight_date = ?').pluck().get(competitionId, ids, date);
 }
-export function printedPage(db, competitionId, id) {
-  const p = db.prepare('SELECT exercise_ids, flight_date FROM printed_pages WHERE id = ? AND competition_id = ?').get(id, competitionId);
-  return p ? { exerciseIds: JSON.parse(p.exercise_ids), date: p.flight_date } : null;
+
+/**
+ * Blank pages fit every competition, so their code describes the exercise list itself and not a row in this database:
+ * 1, then the number of exercises (5 bits), then a check value of their names (12 bits). Codes of ready pages stay below BLANK.
+ */
+const BLANK = 1 << 17;
+const plain = (name) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+function blankCode(names) {
+  const check = createHash('sha256').update(JSON.stringify(names.map(plain))).digest().readUInt16BE(0) >> 4;
+  return BLANK | (names.length << 12) | check;
+}
+/** The code for a blank page. The list is kept, also after its competition is deleted, so the page can always be read. */
+export function blankPageId(db, exercises) {
+  const names = exercises.map((e) => e.name);
+  const code = blankCode(names);
+  db.prepare('INSERT OR REPLACE INTO blank_pages VALUES (?, ?, ?)').run(code, JSON.stringify(names), JSON.stringify(exercises.map((e) => e.id)));
+  return code;
+}
+
+/**
+ * What is printed on a page with this code, for a judge of this competition: { exerciseIds, date, note }.
+ * An exercise id is null where the competition has no such exercise. Returns { error } if the page cannot be used.
+ */
+export function printedPage(db, competitionId, code) {
+  const row = db.prepare('SELECT * FROM printed_pages WHERE id = ?').get(code);
+  if (row?.competition_id === competitionId) return { exerciseIds: JSON.parse(row.exercise_ids), date: row.flight_date };
+  if (row?.flight_date) return { error: 'הדף המוכן הזה הודפס עבור תחרות אחרת. אפשר להשתמש בדף ריק או בדף מוכן של התחרות הזאת.' };
+
+  const current = activeExercises(db, competitionId);
+  const currentIds = current.map((e) => e.id);
+  if (current.length && code === blankCode(current.map((e) => e.name))) return { exerciseIds: currentIds, date: '' };
+
+  // A blank page with another list: printed before a change, or in another competition.
+  const kept = db.prepare('SELECT * FROM blank_pages WHERE code = ?').get(code);
+  const ids = kept ? JSON.parse(kept.exercise_ids) : row ? JSON.parse(row.exercise_ids) : null;
+  if (ids) {
+    const find = db.prepare('SELECT name, competition_id FROM exercises WHERE id = ?');
+    const known = ids.map((id) => find.get(id));
+    const exerciseIds = ids.map((id, i) => {
+      if (known[i]?.competition_id === competitionId) return id; // also right after a new name
+      const name = kept ? JSON.parse(kept.names)[i] : known[i]?.name;
+      return current.find((e) => name && plain(e.name) === plain(name))?.id ?? null;
+    });
+    const same = currentIds.every((id) => exerciseIds.includes(id)) && !exerciseIds.includes(null);
+    return { exerciseIds, date: '', note: same ? null : 'הדף הודפס עם רשימת תרגילים אחרת. יש לבדוק את הציונים מול התמונה.' };
+  }
+
+  // A blank page this server never printed: the names are not known, only how many there are.
+  const count = code >= BLANK ? (code >> 12) & 31 : 0;
+  if (!count) return { error: 'הקוד שעל הדף לא מוכר. יש להדפיס דף חדש מהתחרות הזאת.' };
+  if (count === current.length) return { exerciseIds: currentIds, date: '', note: 'רשימת התרגילים שעל הדף לא מוכרת. הציונים מולאו לפי סדר השורות, ויש לבדוק כל אחד מול התמונה.' };
+  return { exerciseIds: Array(count).fill(null), date: '', note: `בדף יש ${count} תרגילים ובתחרות ${current.length}. יש להקליד את הציונים לפי התמונה.` };
 }
 
 export const activeExercises = (db, competitionId) =>

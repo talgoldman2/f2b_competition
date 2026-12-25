@@ -251,7 +251,7 @@ const RETAKE = 'יש לצלם שוב את כל הדף, כולל ארבעת הר�
 /**
  * Reads a photo of a page with circles.
  * Returns null if this is not such a page. `getExercises(id)` gives the exercise ids the page was
- * printed with, or null for an unknown page.
+ * printed with, or throws a PageError if the page cannot be used here.
  */
 export async function readCircles(image, getExercises) {
   let img;
@@ -262,7 +262,6 @@ export async function readCircles(image, getExercises) {
     throw new PageError(page.markers < 4 ? `לא רואים את כל הדף. ${RETAKE}` : `הדף לא ברור בתמונה. יש ליישר אותו על משטח. ${RETAKE}`);
   }
   const exerciseIds = getExercises(page.id);
-  if (!exerciseIds) throw new PageError('הדף הזה הודפס עבור תחרות אחרת.');
 
   const g = geometry(exerciseIds.length);
   const lines = [...Object.values(g.header), ...g.rows].map((line) => darkness(img, page.map, line));

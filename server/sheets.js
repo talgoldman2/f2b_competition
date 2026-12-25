@@ -34,6 +34,7 @@ export function checkRead(read, { competition, judges, competitors, exercises })
   const { judgeId, competitorId } = read;
   let { round } = read;
 
+  if (read.note) problems.push(read.note);
   if (!judgeId) problems.push(`השופט לא זוהה${read.judgeWritten ? `: "${read.judgeWritten}"` : ''}.`);
   else if (unclear.has('judge')) problems.push('שם השופט לא ברור.');
   if (!competitorId) problems.push(`המתחרה לא זוהה${read.competitorWritten ? `: "${read.competitorWritten}"` : ''}.`);
@@ -100,9 +101,10 @@ export function createSheets({ db, readPage, onChange }) {
       let printed;
       const circles = await readCircles(image.data, (pageId) => {
         printed = printedPage(db, sheet.competition_id, pageId);
-        return printed?.exerciseIds ?? null;
+        if (printed.error) throw new PageError(printed.error);
+        return printed.exerciseIds;
       });
-      page = circles ? fromCircles(circles, before, printed.date, sheet.created_at) : await readPage({ image: image.data, mime: image.mime, ...before, rounds: before.competition.rounds });
+      page = circles ? { ...fromCircles(circles, before, printed.date, sheet.created_at), note: printed.note } : await readPage({ image: image.data, mime: image.mime, ...before, rounds: before.competition.rounds });
     } catch (err) {
       if (err instanceof PageError) failure = err.message;
       else {
