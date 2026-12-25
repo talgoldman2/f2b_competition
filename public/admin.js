@@ -113,7 +113,7 @@ function setup() {
     h('div', { class: 'cols' }, people('judges', 'שופטים', 'שופט'), people('competitors', 'מתחרים', 'מתחרה')),
     h('form', { class: 'card grid', onsubmit: change(setup, () => api('PATCH', url(), detailValues(f)), 'נשמר') },
       h('h2', { class: 'full' }, 'פרטים'), field('שם', f.name), field('מקום', f.location), field('תאריך', f.date), field('מספר סבבים', f.rounds),
-      h('button', { class: 'full' }, 'שמירת הפרטים')),
+      h('div', { class: 'full' }, h('button', {}, 'שמירת הפרטים'))),
     h('section', { class: 'card' }, h('h2', {}, finished ? 'התחרות הסתיימה' : 'סיום התחרות'),
       h('p', { class: 'muted' }, finished ? 'שופטים לא יכולים להוסיף דפים. סבב שלא הוטס נספר כ-0. כדי להוסיף דפים יש לפתוח את התחרות מחדש.'
         : 'אי אפשר יהיה לסרוק דפים נוספים והטבלה תסומן כסופית. סבב שלא הוטס ייספר כ-0.'),
@@ -134,8 +134,8 @@ function setup() {
 function exerciseEditor(list, { hint, edit, move, remove, add }) {
   const name = h('input', { required: true, maxlength: 80 });
   const k = h('input', { type: 'number', step: 'any', min: 0.1, max: 100, required: true });
-  return h('section', { class: 'card' }, h('p', { class: 'muted' }, hint),
-    h('ol', { class: 'rows exercises' }, list.map((e, i) => {
+  return h('div', { class: 'exercise-page' }, h('p', { class: 'card muted hint' }, hint),
+    h('section', { class: 'card list' }, h('ol', { class: 'rows exercises' }, list.map((e, i) => {
       const n = h('input', { value: e.name, maxlength: 80, 'aria-label': `שם תרגיל ${i + 1}` });
       const f = h('input', { value: e.k, type: 'number', step: 'any', min: 0.1, max: 100, 'aria-label': `K של ${e.name}` });
       n.addEventListener('change', edit(i, () => ({ name: n.value })));
@@ -144,9 +144,9 @@ function exerciseEditor(list, { hint, edit, move, remove, add }) {
         h('button', { class: 'icon', disabled: i === 0, 'aria-label': `הזזת ${e.name} למעלה`, onclick: move(i, -1) }, '↑'),
         h('button', { class: 'icon', disabled: i === list.length - 1, 'aria-label': `הזזת ${e.name} למטה`, onclick: move(i, 1) }, '↓'),
         h('button', { class: 'link danger', 'aria-label': `הסרה: ${e.name}`, onclick: remove(i) }, 'הסרה'));
-    })),
-    h('form', { class: 'add inline', onsubmit: add(() => ({ name: name.value, k: Number(k.value) })) },
-      field('תרגיל חדש', name), field('K', k), h('button', {}, 'הוספה')));
+    }))),
+    h('form', { class: 'card add', onsubmit: add(() => ({ name: name.value, k: Number(k.value) })) },
+      h('h2', {}, 'תרגיל חדש'), field('שם', name), field('K', k), h('button', {}, 'הוספה')));
 }
 const maxScore = (list) => Math.round(list.reduce((s, e) => s + e.k * 10, 0) * 100) / 100;
 
@@ -202,12 +202,12 @@ function print() {
         h('div', { class: 'full' }, pages, h('div', { class: 'actions' }, h('button', { class: 'primary' }, 'יצירת הדפים'))))
         : h('p', {}, 'יש להוסיף קודם שופטים ומתחרים.'),
       h('p', { class: 'muted' }, 'אחרי שינוי בשופטים, במתחרים או בתרגילים יש להדפיס דפים חדשים.')),
-    h('section', { class: 'card' }, h('h2', {}, 'דף ריק עם עיגולים'),
+    h('div', { class: 'cols' }, h('section', { class: 'card' }, h('h2', {}, 'דף ריק עם עיגולים'),
       h('p', { class: 'muted' }, 'דף רזרבי, בלי שמות ותאריך. השופט ממלא גם את מספר המתחרה, מספר השופט והסבב לפי רשימת המספרים.'),
       h('div', { class: 'actions' }, open('circles', 'דף ריק'), open('numbers', 'רשימת מספרים'))),
     h('section', { class: 'card' }, h('h2', {}, 'דף לכתב יד'),
       h('p', { class: 'muted' }, 'השופט כותב את הציונים במספרים. קריאה אוטומטית של הדף הזה דורשת חשבון AI בתשלום. בלי חשבון, מקלידים את הציונים ליד התמונה.'),
-      h('div', { class: 'actions' }, open('score-sheet', 'דף לכתב יד'))));
+      h('div', { class: 'actions' }, open('score-sheet', 'דף לכתב יד')))));
 }
 
 const STATUS = { processing: 'בקריאה', accepted: 'אושר', review: 'ממתין לאישור', discarded: 'הוסר' };
@@ -232,8 +232,8 @@ async function scans() {
         h('span', { class: 'muted' }, joined(s.round && `סבב ${s.round}`, s.judge && `שופט: ${s.judge}`, !s.hasPhoto && 'הוזן ידנית',
           new Date(s.createdAt).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }))),
         s.status === 'accepted' && h('span', { class: 'points' }, s.total.toFixed(1)),
-        s.status === 'review' && s.problems.length > 0 && h('span', { class: 'badge review' }, 'דורש תיקון'),
-        h('span', { class: `badge ${s.status === 'review' ? 'waiting' : s.status}` }, STATUS[s.status])))))
+        s.status === 'review' && s.problems.length > 0 ? h('span', { class: 'badge' }, 'דורש תיקון')
+          : h('span', { class: `badge ${s.status === 'review' ? 'waiting' : s.status}` }, STATUS[s.status])))))
       : h('p', { class: 'card empty' }, 'אין עדיין דפים. הם יופיעו כאן ברגע ששופט יסרוק דף.'));
 }
 
@@ -289,15 +289,16 @@ function sheetFields(s) {
 function manual() {
   const fields = sheetFields({ date: comp.date, problems: [], read: null,
     marks: comp.exercises.map((e) => ({ exerciseId: e.id, name: e.name, k: e.k, mark: null })) });
+  const [who, marks, total] = fields.nodes;
   frame('scans', h('a', { href: `#c/${comp.id}/scans`, class: 'back' }, 'חזרה לסריקות'),
     h('form', { class: 'card manual', onsubmit: act(async () => {
       if (!await fields.send('POST', url('/sheets'))) return;
       toast('התוצאה נשמרה');
       fields.clear(); // the judge, round and date stay for the next competitor
       scrollTo(0, 0);
-    }) }, h('h2', {}, 'הזנת תוצאה ידנית'),
+    }) }, h('div', {}, h('h2', {}, 'הזנת תוצאה ידנית'),
     h('p', { class: 'muted' }, 'הציונים של שופט אחד לטיסה אחת. אין צורך באישור נוסף. תרגיל שלא בוצע: 0.'),
-    fields.nodes, h('div', { class: 'actions' }, h('button', { class: 'primary' }, 'שמירה'))));
+    who), marks, h('div', { class: 'save' }, total, h('button', { class: 'primary' }, 'שמירה'))));
 }
 
 async function scanDetail(id) {
