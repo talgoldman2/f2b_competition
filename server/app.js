@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createAuth, createLimiter } from './auth.js';
-import { MAX_PEOPLE, activeExercises, addPerson, blankPageId, circlePageId, defaultExercises, getSecret, incompleteFlights, listOf, newPin, results, setDefaultExercises } from './db.js';
+import { MAX_PEOPLE, activeExercises, addPerson, blankPageId, defaultExercises, getSecret, incompleteFlights, listOf, newPin, readyPageId, results, setDefaultExercises } from './db.js';
 import { circleSheetPdf, numbersPdf, resultsPdf, scoreSheetPdf } from './pdf.js';
 import { createSheets, isDate } from './sheets.js';
 
@@ -301,7 +301,7 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
   });
   pdf('circles', (res, cid, exercises) => circleSheetPdf(res, blankPageId(db, exercises), exercises));
   // A ready page for every flight and judge. A pile for each judge, in the order it is used: round, then competitor.
-  pdf('flights', (res, cid, exercises, req) => circleSheetPdf(res, circlePageId(db, cid, exercises, req.competition.date), exercises, req.flights), (req) => {
+  pdf('flights', (res, cid, exercises, req) => circleSheetPdf(res, readyPageId(db, cid), exercises, req.flights), (req) => {
     const { id, rounds, date } = req.competition;
     const only = req.query.round ? whole(Number(req.query.round), 'סבב', 1, rounds) : null;
     const judges = listOf(db, 'judges', id);

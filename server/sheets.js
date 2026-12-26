@@ -8,14 +8,24 @@ export const isDate = (s) =>
 const validMark = (m) => typeof m === 'number' && m >= 0 && m <= 10;
 
 /** The filled circles, in the same form as a page read by AI. The date is the printed one, or the day of the scan. */
-function fromCircles(c, { judges, competitors }, printedDate, scannedAt) {
-  const written = (f) => (f.number === null ? null : `מספר ${f.number}`);
-  const idOf = (list, f) => list.find((p) => p.number === f.number)?.id ?? null;
+export function fromCircles(c, now, { date: printedDate, notes, people }, scannedAt) {
+  notes = [...notes];
+  /** On a ready page the number means the person it was printed for, also if someone else has the number today. */
+  const who = (kind, f, one) => {
+    const printed = people?.[kind].find((p) => p.number === f.number);
+    if (!printed) return { id: people ? null : now[kind].find((p) => p.number === f.number)?.id ?? null, written: f.number === null ? null : `מספר ${f.number}` };
+    const person = now[kind].find((p) => p.id === printed.id);
+    if (!person) notes.push(`${one} שמודפס בדף, "${printed.name}", כבר לא ברשימה של התחרות.`);
+    else if (person.name !== printed.name) notes.push(`${one} שמודפס בדף, "${printed.name}", מופיע עכשיו בתחרות בשם "${person.name}".`);
+    return { id: person?.id ?? null, written: `${printed.name} (מספר ${f.number})` };
+  };
+  const judge = who('judges', c.judge, 'השופט'), competitor = who('competitors', c.competitor, 'המתחרה');
   const day = new Date(`${scannedAt.replace(' ', 'T')}Z`);
   return {
     by: 'circles', isScoreSheet: true,
-    judgeWritten: written(c.judge), judgeId: idOf(judges, c.judge),
-    competitorWritten: written(c.competitor), competitorId: idOf(competitors, c.competitor),
+    notes,
+    judgeWritten: judge.written, judgeId: judge.id,
+    competitorWritten: competitor.written, competitorId: competitor.id,
     round: c.round.number,
     datePrinted: !!printedDate,
     date: printedDate || new Date(day - day.getTimezoneOffset() * 60e3).toISOString().slice(0, 10),
@@ -34,7 +44,7 @@ export function checkRead(read, { competition, judges, competitors, exercises })
   const { judgeId, competitorId } = read;
   let { round } = read;
 
-  if (read.note) problems.push(read.note);
+  problems.push(...(read.notes ?? []));
   if (!judgeId) problems.push(`השופט לא זוהה${read.judgeWritten ? `: "${read.judgeWritten}"` : ''}.`);
   else if (unclear.has('judge')) problems.push('שם השופט לא ברור.');
   if (!competitorId) problems.push(`המתחרה לא זוהה${read.competitorWritten ? `: "${read.competitorWritten}"` : ''}.`);
@@ -104,7 +114,7 @@ export function createSheets({ db, readPage, onChange }) {
         if (printed.error) throw new PageError(printed.error);
         return printed.exerciseIds;
       });
-      page = circles ? { ...fromCircles(circles, before, printed.date, sheet.created_at), note: printed.note } : await readPage({ image: image.data, mime: image.mime, ...before, rounds: before.competition.rounds });
+      page = circles ? fromCircles(circles, before, printed, sheet.created_at) : await readPage({ image: image.data, mime: image.mime, ...before, rounds: before.competition.rounds });
     } catch (err) {
       if (err instanceof PageError) failure = err.message;
       else {

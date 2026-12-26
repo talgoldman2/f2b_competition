@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS sheet_images (
   mime TEXT NOT NULL,
   data BLOB NOT NULL
 );
--- Every printed version of the page with circles: which exercises were on it, in order, and the printed date
+-- Pages printed before ready_pages and blank_pages existed. Only read, never added to: which exercises were on it, in order, and the printed date
 -- ('' on blank pages from before they got codes of their own, see blank_pages).
 -- The id is printed on the page as a code, so pages printed before a change are still read correctly.
 CREATE TABLE IF NOT EXISTS printed_pages (
@@ -93,6 +93,14 @@ CREATE TABLE IF NOT EXISTS printed_pages (
   exercise_ids TEXT NOT NULL,
   flight_date TEXT NOT NULL DEFAULT '',
   UNIQUE (competition_id, exercise_ids, flight_date)
+);
+-- Every printed version of the ready pages. The code is random, so a page from another copy of this app is not
+-- mistaken for one from here. The column printed is what was on the pages: { date, exercises, judges, competitors }.
+CREATE TABLE IF NOT EXISTS ready_pages (
+  code INTEGER PRIMARY KEY,
+  competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,
+  printed TEXT NOT NULL,
+  UNIQUE (competition_id, printed)
 );
 -- The exercise lists of blank pages. Not tied to a competition: a blank page can be used in any of them.
 CREATE TABLE IF NOT EXISTS blank_pages (
@@ -170,11 +178,22 @@ export function addPerson(db, table, competitionId, name) {
   return true;
 }
 
-/** The code for ready pages with the current exercise list and date. The same page always gets the same code. */
-export function circlePageId(db, competitionId, exercises, date) {
-  const ids = JSON.stringify(exercises.map((e) => e.id));
-  db.prepare('INSERT OR IGNORE INTO printed_pages (competition_id, exercise_ids, flight_date) VALUES (?, ?, ?)').run(competitionId, ids, date);
-  return db.prepare('SELECT id FROM printed_pages WHERE competition_id = ? AND exercise_ids = ? AND flight_date = ?').pluck().get(competitionId, ids, date);
+/** Codes of ready pages are from READY up to BLANK. Lower ones are from the older printed_pages. */
+const READY = 1 << 16;
+/** The code for ready pages of the competition as it is now. The same pages always get the same code. */
+export function readyPageId(db, competitionId) {
+  const person = ({ id, number, name }) => ({ id, number, name });
+  const printed = JSON.stringify({
+    date: db.prepare('SELECT date FROM competitions WHERE id = ?').pluck().get(competitionId),
+    exercises: activeExercises(db, competitionId).map(({ id, name }) => ({ id, name })),
+    judges: listOf(db, 'judges', competitionId).map(person),
+    competitors: listOf(db, 'competitors', competitionId).map(person),
+  });
+  const find = db.prepare('SELECT code FROM ready_pages WHERE competition_id = ? AND printed = ?').pluck();
+  const add = db.prepare('INSERT OR IGNORE INTO ready_pages VALUES (?, ?, ?)');
+  let code;
+  while (!(code = find.get(competitionId, printed))) add.run(randomInt(READY, BLANK), competitionId, printed);
+  return code;
 }
 
 /**
@@ -195,39 +214,66 @@ export function blankPageId(db, exercises) {
   return code;
 }
 
+const quoted = (names) => names.map((n) => `"${n}"`).join(', ');
+/** Finds the printed exercises in the competition, and says what is different. `list`: [{ id, name }] as printed. */
+function matchExercises(list, current) {
+  const exerciseIds = list.map((p) => (current.find((e) => e.id === p.id) ?? current.find((e) => plain(e.name) === plain(p.name)))?.id ?? null);
+  const notes = [];
+  const gone = list.filter((p, i) => exerciseIds[i] === null);
+  const added = current.filter((e) => !exerciseIds.includes(e.id));
+  const renamed = list.map((p, i) => [p.name, current.find((e) => e.id === exerciseIds[i])?.name]).filter(([was, now]) => now && plain(was) !== plain(now));
+  if (gone.length) notes.push(`תרגילים שמודפסים בדף ואינם בתחרות, והציון שלהם לא נספר: ${quoted(gone.map((e) => e.name))}.`);
+  if (added.length) notes.push(`תרגילים שבתחרות ואינם מודפסים בדף: ${quoted(added.map((e) => e.name))}.`);
+  for (const [was, now] of renamed) notes.push(`שם תרגיל השתנה אחרי ההדפסה: בדף "${was}", בתחרות "${now}".`);
+  return { exerciseIds, notes };
+}
+const dateNotes = (printed, now) => (printed && printed !== now
+  ? [`התאריך שמודפס בדף (${showDate(printed)}) שונה מתאריך התחרות (${showDate(now)}).`] : []);
+const showDate = (iso) => iso.split('-').reverse().join('/');
+
 /**
- * What is printed on a page with this code, for a judge of this competition: { exerciseIds, date, note }.
- * An exercise id is null where the competition has no such exercise. Returns { error } if the page cannot be used.
+ * What is printed on a page with this code, for a judge of this competition: { exerciseIds, date, notes, people }.
+ * An exercise id is null where the competition has no such exercise. `notes` lists everything on the page that does
+ * not fit the competition. `people` (ready pages only) says who had which number when the page was printed.
+ * Returns { error } if the page cannot be used.
  */
 export function printedPage(db, competitionId, code) {
-  const row = db.prepare('SELECT * FROM printed_pages WHERE id = ?').get(code);
-  if (row?.competition_id === competitionId) return { exerciseIds: JSON.parse(row.exercise_ids), date: row.flight_date };
-  if (row?.flight_date) return { error: 'הדף המוכן הזה הודפס עבור תחרות אחרת. אפשר להשתמש בדף ריק או בדף מוכן של התחרות הזאת.' };
-
   const current = activeExercises(db, competitionId);
-  const currentIds = current.map((e) => e.id);
-  if (current.length && code === blankCode(current.map((e) => e.name))) return { exerciseIds: currentIds, date: '' };
+  const { date: today } = db.prepare('SELECT date FROM competitions WHERE id = ?').get(competitionId);
+  const otherCompetition = { error: 'הדף המוכן הזה הודפס עבור תחרות אחרת. אפשר להשתמש בדף ריק או בדף מוכן של התחרות הזאת.' };
 
+  if (code >= READY && code < BLANK) {
+    const ready = db.prepare('SELECT * FROM ready_pages WHERE code = ?').get(code);
+    if (!ready) return { error: 'הדף המוכן הזה לא הודפס מהאתר הזה, או שהתחרות שלו נמחקה. אפשר להשתמש בדף ריק או בדף מוכן של התחרות הזאת.' };
+    if (ready.competition_id !== competitionId) return otherCompetition;
+    const { date, exercises, judges, competitors } = JSON.parse(ready.printed);
+    const { exerciseIds, notes } = matchExercises(exercises, current);
+    return { exerciseIds, date, notes: [...notes, ...dateNotes(date, today)], people: { judges, competitors } };
+  }
+
+  // Printed before: only the ids of the exercises are known, so a new name since then cannot be noticed.
+  const row = code < READY && db.prepare('SELECT * FROM printed_pages WHERE id = ?').get(code);
+  if (row && row.flight_date && row.competition_id !== competitionId) return otherCompetition;
+  if (row) {
+    const name = db.prepare('SELECT name FROM exercises WHERE id = ?').pluck();
+    const { exerciseIds, notes } = matchExercises(JSON.parse(row.exercise_ids).map((id) => ({ id, name: name.get(id) ?? '?' })), current);
+    return { exerciseIds, date: row.flight_date, notes: [...notes, ...dateNotes(row.flight_date, today)] };
+  }
+
+  const currentIds = current.map((e) => e.id);
+  if (current.length && code === blankCode(current.map((e) => e.name))) return { exerciseIds: currentIds, date: '', notes: [] };
   // A blank page with another list: printed before a change, or in another competition.
   const kept = db.prepare('SELECT * FROM blank_pages WHERE code = ?').get(code);
-  const ids = kept ? JSON.parse(kept.exercise_ids) : row ? JSON.parse(row.exercise_ids) : null;
-  if (ids) {
-    const find = db.prepare('SELECT name, competition_id FROM exercises WHERE id = ?');
-    const known = ids.map((id) => find.get(id));
-    const exerciseIds = ids.map((id, i) => {
-      if (known[i]?.competition_id === competitionId) return id; // also right after a new name
-      const name = kept ? JSON.parse(kept.names)[i] : known[i]?.name;
-      return current.find((e) => name && plain(e.name) === plain(name))?.id ?? null;
-    });
-    const same = currentIds.every((id) => exerciseIds.includes(id)) && !exerciseIds.includes(null);
-    return { exerciseIds, date: '', note: same ? null : 'הדף הודפס עם רשימת תרגילים אחרת. יש לבדוק את הציונים מול התמונה.' };
+  if (kept) {
+    const ids = JSON.parse(kept.exercise_ids);
+    return { ...matchExercises(JSON.parse(kept.names).map((name, i) => ({ id: ids[i], name })), current), date: '' };
   }
 
   // A blank page this server never printed: the names are not known, only how many there are.
   const count = code >= BLANK ? (code >> 12) & 31 : 0;
   if (!count) return { error: 'הקוד שעל הדף לא מוכר. יש להדפיס דף חדש מהתחרות הזאת.' };
-  if (count === current.length) return { exerciseIds: currentIds, date: '', note: 'רשימת התרגילים שעל הדף לא מוכרת. הציונים מולאו לפי סדר השורות, ויש לבדוק כל אחד מול התמונה.' };
-  return { exerciseIds: Array(count).fill(null), date: '', note: `בדף יש ${count} תרגילים ובתחרות ${current.length}. יש להקליד את הציונים לפי התמונה.` };
+  if (count === current.length) return { exerciseIds: currentIds, date: '', notes: ['רשימת התרגילים שעל הדף לא מוכרת. הציונים מולאו לפי סדר השורות, ויש לבדוק כל אחד מול התמונה.'] };
+  return { exerciseIds: Array(count).fill(null), date: '', notes: [`בדף יש ${count} תרגילים ובתחרות ${current.length}. יש להקליד את הציונים לפי התמונה.`] };
 }
 
 export const activeExercises = (db, competitionId) =>

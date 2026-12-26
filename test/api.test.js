@@ -4,8 +4,9 @@ import { createServer } from 'node:http';
 import test, { after, before } from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
 import { createApp } from '../server/app.js';
-import { blankPageId, openDb, printedPage } from '../server/db.js';
+import { blankPageId, openDb, printedPage, readyPageId } from '../server/db.js';
 import { createReader } from '../server/reader.js';
+import { fromCircles } from '../server/sheets.js';
 import { photo } from './photo.js';
 
 const PNG = Buffer.concat([Buffer.from('\x89PNG', 'latin1'), Buffer.alloc(200)]);
@@ -254,9 +255,13 @@ test('a page with circles is read without AI', async () => {
   assert.equal(await count(''), 2 * 2 * 3);
   assert.equal(await count('?round=2&date=2030-05-05'), 4);
   assert.equal((await call('admin', 'GET', `${flights}?round=4`)).status, 400);
-  db.prepare("UPDATE printed_pages SET id = id + 1000 WHERE competition_id = ? AND flight_date = ''").run(n.id);
-  db.prepare("UPDATE printed_pages SET id = 7 WHERE competition_id = ? AND flight_date != ''").run(n.id);
-  assert.equal((await send({ ...answers, round: 1 })).date, '2027-01-02');
+  // The picture has code 7, so from here on it stands for the ready page.
+  const codes = db.prepare('SELECT code FROM ready_pages WHERE competition_id = ?').pluck().all(n.id);
+  assert.equal(codes.length, 1); // printing again without changes gives the same pages
+  assert.ok(codes[0] >= 2 ** 16 && codes[0] < 2 ** 17);
+  db.prepare("UPDATE printed_pages SET flight_date = '2027-01-02' WHERE id = 7").run();
+  const ready = await send({ ...answers, round: 1 });
+  assert.deepEqual([ready.date, ready.problems], ['2027-01-02', []]);
   const wrong = await send({ ...answers, competitor: 40, extra: [[4, 2]] });
   assert.equal(wrong.problems.length, 2);
   // The same ready page in another competition is refused.
@@ -283,15 +288,17 @@ test('blank pages fit every competition', async () => {
   const code = blankPageId(db, a.exercises);
   assert.ok(code >= 2 ** 17 && code < 2 ** 18);
   assert.equal(blankPageId(db, b.exercises), code);
-  assert.deepEqual(printedPage(db, b.id, code), { exerciseIds: ids(b), date: '' });
+  assert.deepEqual(printedPage(db, b.id, code), { exerciseIds: ids(b), date: '', notes: [] });
   // Another list: the exercises that exist here are filled in, the others are left out, and the admin is told.
   const odd = blankPageId(db, [{ id: 90001, name: 'Only there' }, { id: 90002, name: ` ${b.exercises[4].name} ` }]);
   const mixed = printedPage(db, b.id, odd);
   assert.deepEqual(mixed.exerciseIds, [null, ids(b)[4]]);
-  assert.match(mixed.note, /רשימת תרגילים אחרת/);
+  assert.match(mixed.notes[0], /ואינם בתחרות.*"Only there"/);
+  assert.match(mixed.notes[1], /ואינם מודפסים בדף/);
   // A new name after printing.
   await call('admin', 'PATCH', `/api/admin/competitions/${b.id}/exercises/${ids(b)[0]}`, { name: 'Renamed' });
-  assert.deepEqual(printedPage(db, b.id, code).exerciseIds, ids(b));
+  const renamed = printedPage(db, b.id, code);
+  assert.match(renamed.notes.join(), /Renamed/);
   // Deleting the competition that printed the page changes nothing.
   await call('admin', 'DELETE', `/api/admin/competitions/${b.id}`);
   assert.deepEqual(printedPage(db, a.id, code).exerciseIds, ids(a));
@@ -299,9 +306,46 @@ test('blank pages fit every competition', async () => {
   const foreign = (n) => (1 << 17) | (n << 12) | 1;
   const same = printedPage(db, a.id, foreign(15));
   assert.deepEqual(same.exerciseIds, ids(a));
-  assert.match(same.note, /לא מוכרת/);
+  assert.match(same.notes[0], /לא מוכרת/);
   assert.deepEqual(printedPage(db, a.id, foreign(3)).exerciseIds, [null, null, null]);
   await call('admin', 'DELETE', `/api/admin/competitions/${a.id}`);
+});
+test('a ready page that no longer fits the competition says what is different', async () => {
+  const url = (rest = '') => `/api/admin/competitions/${x.id}${rest}`;
+  const x = (await call('admin', 'POST', '/api/admin/competitions', { name: 'X', location: '', date: '2027-01-01', rounds: 1, judges: ['Ann', 'Bob'], competitors: ['Zed', 'Dan'] })).body;
+  const y = (await call('admin', 'POST', '/api/admin/competitions', { name: 'Y', location: '', date: '2027-01-01', rounds: 1, judges: ['Ann'], competitors: ['Zed'] })).body;
+  const code = readyPageId(db, x.id);
+  assert.equal(readyPageId(db, x.id), code);
+  assert.deepEqual(printedPage(db, x.id, code).notes, []);
+  assert.match(printedPage(db, y.id, code).error, /תחרות אחרת/);
+  const unknown = code === 2 ** 16 ? code + 1 : code - 1;
+  assert.match(printedPage(db, x.id, unknown).error, /לא הודפס מהאתר הזה/); // from another copy of the app
+
+  const [first, second, third] = x.exercises;
+  await call('admin', 'DELETE', url(`/exercises/${first.id}`));
+  await call('admin', 'PATCH', url(`/exercises/${second.id}`), { name: 'New name' });
+  await call('admin', 'POST', url('/exercises'), { name: 'Extra', k: 2 });
+  await call('admin', 'PATCH', url(), { date: '2027-02-02' });
+  const page = printedPage(db, x.id, code);
+  assert.deepEqual(page.exerciseIds.slice(0, 3), [null, second.id, third.id]);
+  assert.equal(page.notes.length, 4);
+  for (const [i, part] of [first.name, 'Extra', 'New name', '02/02/2027'].entries()) assert.ok(page.notes[i].includes(part), page.notes[i]);
+
+  // The last competitor leaves and a new one gets the same number: the page still belongs to the one printed on it.
+  await call('admin', 'DELETE', url(`/competitors/${x.competitors[1].id}`));
+  const now = (await call('admin', 'POST', url('/competitors'), { names: ['Kim'] })).body;
+  assert.equal(now.competitors[1].number, 2);
+  await call('admin', 'PATCH', url(`/judges/${x.judges[0].id}`), { name: 'Anna' });
+  const context = { judges: [{ ...x.judges[0], name: 'Anna' }, x.judges[1]], competitors: now.competitors };
+  const f = (number) => ({ number, unclear: false });
+  const read = fromCircles({ judge: f(1), competitor: f(2), round: f(1), marks: [] }, context, page, '2027-01-01 10:00:00');
+  assert.deepEqual([read.judgeId, read.competitorId], [x.judges[0].id, null]);
+  assert.match(read.notes.join(), /"Ann", מופיע עכשיו בתחרות בשם "Anna"/);
+  assert.match(read.notes.join(), /"Dan", כבר לא ברשימה/);
+  // Without a ready page, the number is the one of today.
+  assert.equal(fromCircles({ judge: f(1), competitor: f(2), round: f(1), marks: [] }, context, { date: '', notes: [] }, '2027-01-01 10:00:00').competitorId, now.competitors[1].id);
+  assert.notEqual(readyPageId(db, x.id), code);
+  for (const id of [x.id, y.id]) await call('admin', 'DELETE', `/api/admin/competitions/${id}`);
 });
 test('PDF is one page', async () => {
   const { body } = await call('admin', 'GET', `/api/admin/competitions/${c.id}/score-sheet.pdf`);

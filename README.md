@@ -49,6 +49,7 @@ HTTPS is also what lets Android install the app on the home screen. On iPhone us
    - **Circles** (free): judges fill one small circle per mark, under its number. Print ready pages for every judge, competitor and round (names, date and round filled in),
      or a blank page where the judge also fills in the numbers from the number list.
      Marks are in half points. Room for 99 competitors, 10 judges and 30 exercises. Print again after adding, removing or reordering exercises; pages already printed are still read correctly.
+     Ready pages fit only the competition and the server they were printed from. Anything on a page that no longer fits the competition (exercises, names, date) is listed for the admin.
    - **Handwriting**: judges write numbers. Read by AI (paid), or typed in by the admin next to the photo.
 3. Give judges the `/judge` address and the 4 numbers. They photograph each page.
 4. **Every scanned page waits for the admin.** In **Scans**, the photo and what was read are side by side; correct what is wrong and approve. Nothing counts before that.
