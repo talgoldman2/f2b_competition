@@ -27,14 +27,15 @@ function render(data) {
         h('td', { class: 'name' }, h('bdi', {}, r.name)),
         r.rounds.map((x, i) => {
           const dropped = x.score !== null && !r.counted.includes(i + 1);
-          const waiting = x.score === null && x.judges > 0;
-          return h('td', { class: `num${dropped ? ' dropped' : ''}${waiting ? ' waiting' : ''}`, 'data-round': `סבב ${i + 1}`, title: dropped ? 'לא נספר: רק שני הסבבים הטובים נספרים' : null },
-            h('span', {}, waiting ? 'ממתין' : showScore(x.score)), waiting && h('small', {}, `${x.judges} מתוך ${judgeCount} שופטים`));
+          const chosen = c.rounds >= 3 && r.counted.includes(i + 1);
+          const waiting = x.score === null && x.judges > 0 && !chosen;
+          return h('td', { class: `num${dropped ? ' dropped' : ''}${waiting ? ' waiting' : ''}${chosen ? ' chosen' : ''}`, 'data-round': `סבב ${i + 1}`, title: dropped ? 'לא נספר: רק שני הסבבים הטובים נספרים' : chosen ? 'נבחר לחישוב' : null },
+            h('span', {}, waiting ? 'ממתין' : showScore(chosen ? x.score ?? 0 : x.score)), waiting && h('small', {}, `${x.judges} מתוך ${judgeCount} שופטים`));
         }),
         h('td', { class: 'num final' }, h('span', {}, showScore(r.final)),
           r.final !== null && r.final < leader && h('small', {}, h('bdi', { dir: 'ltr', title: 'פער מהמקום הראשון' }, `−${(leader - r.final).toFixed(2)}`)))))))),
     h('p', { class: 'muted note' }, (c.rounds >= 3
-      ? 'הניקוד בכל סבב הוא ממוצע כל השופטים. הניקוד הסופי הוא ממוצע שני הסבבים הטובים. סבב עם קו חוצה לא נספר.'
+      ? 'הניקוד בכל סבב הוא ממוצע כל השופטים. הניקוד הסופי הוא ממוצע שני הסבבים הטובים. הסבבים שנבחרו לחישוב מודגשים, וסבב עם קו חוצה לא נספר.'
       : c.rounds === 2 ? 'הניקוד בכל סבב הוא ממוצע כל השופטים. הניקוד הסופי הוא ממוצע שני הסבבים.' : 'הניקוד הוא ממוצע כל השופטים.')
       + ' ציון של סבב מתפרסם רק אחרי אישור הדפים של כל השופטים.'),
   );

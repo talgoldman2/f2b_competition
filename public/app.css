@@ -120,6 +120,7 @@ select { appearance: none; padding-inline-end: 2.2rem; background: #fff url(/che
 .results .final { font-weight: 700; font-size: 1.3rem; line-height: 1.2; }
 .results small { display: block; color: var(--muted); font-size: .74rem; font-weight: 400; }
 .results .dropped { color: var(--muted); } .results .dropped span { text-decoration: line-through; }
+.results .chosen span { display: inline-block; margin-inline-end: -.5rem; padding: .1rem .5rem; border-radius: 8px; background: #ffe3a3; font-weight: 700; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 .results .waiting span { display: inline-block; font-size: .82rem; font-weight: 600; padding: .05rem .6rem; border-radius: 99px; background: #fff0d6; color: #7a4b00; }
 .results tr.changed { animation: flash 2.5s; }
 @keyframes flash { 0%, 40% { background: #ffe9c2; } }
@@ -277,6 +278,7 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
   .results .final { grid-row: 1; grid-column: 6 / 8; font-size: 1.2rem; }
   .results td[data-round] { grid-column: span 2; text-align: start; font-size: .88rem; padding-top: .3rem; }
   .results td:nth-child(3), .results td:nth-child(6):not(.final) { grid-column: 2 / span 2; }
+  .results .chosen span { margin-inline: -.4rem 0; padding-inline: .4rem; }
   .results td[data-round]::before { content: attr(data-round); display: block; font-size: .76rem; color: var(--muted); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
