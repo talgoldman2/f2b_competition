@@ -148,8 +148,9 @@ function drawCirclePage(doc, line, id, exercises, flight) {
   box(doc, line, 'סבב', 56, 60, 62, 41, flight?.round, 'center');
 
   const ticks = (y) => TICK.x.forEach((x) => square(x, y, TICK.size, '#000'));
-  const circle = (x, y, r, label) => {
+  const circle = (x, y, r, label, small) => {
     doc.lineWidth(0.8).circle(x, y, r).fillAndStroke('#fff', '#555');
+    if (small) return line(label, x - 9, y - r * 3.35, 18, { size: r * 2, align: 'center', color: INK }); // above, so the circle is quick to fill
     const size = r * (label.length > 1 ? 0.95 : 1.15);
     line(label, x - r, y - size * 0.6, r * 2, { size, align: 'center', color: '#b8b8b8' }); // pale, so light pencil still stands out
   };
@@ -174,7 +175,7 @@ function drawCirclePage(doc, line, id, exercises, flight) {
   const { rows, top, rowHeight } = g;
   const end = top + rows.length * rowHeight;
   doc.lineWidth(0.4).strokeColor(EDGE);
-  rows.slice(1).forEach(({ y }) => doc.moveTo(56, y - rowHeight / 2).lineTo(539, y - rowHeight / 2).stroke());
+  rows.slice(1).forEach((_, i) => doc.moveTo(56, top + (i + 1) * rowHeight).lineTo(539, top + (i + 1) * rowHeight).stroke());
   for (const x of [289, 321]) doc.moveTo(x, top).lineTo(x, end).stroke(); // the half point stands apart from the marks
   doc.lineWidth(0.9).strokeColor(INK).roundedRect(56, 162, 483, end - 162, 6).stroke();
   doc.roundedRect(56, 162, 483, 20, 6).fill(INK);
@@ -182,11 +183,12 @@ function drawCirclePage(doc, line, id, exercises, flight) {
   head('ציון', 68, 210); head('חצי +', 288, 34); head('K', 322, 24); head('תרגיל', 350, 163, 'right'); head('#', 516, 20);
   exercises.forEach((e, i) => {
     const { x: xs, y, r } = rows[i];
-    xs.forEach((x, n) => circle(x, y, r, n === 11 ? '½' : String(n)));
+    xs.forEach((x, n) => circle(x, y, r, n === 11 ? '½' : String(n), true));
     ticks(y);
-    line(e.k, 322, y - 6, 24, { font: 'bold', size: 10, align: 'center', color: INK });
-    line(e.name, 350, y - 7, 163, { size: 11.5 });
-    line(i + 1, 516, y - 5.5, 20, { size: 9, align: 'center', color: SOFT });
+    const mid = top + (i + 0.5) * rowHeight;
+    line(e.k, 322, mid - 6, 24, { font: 'bold', size: 10, align: 'center', color: INK });
+    line(e.name, 350, mid - 7, 163, { size: 11.5 });
+    line(i + 1, 516, mid - 5.5, 20, { size: 9, align: 'center', color: SOFT });
   });
 
   // How to fill a circle, shown and explained.

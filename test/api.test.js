@@ -210,7 +210,7 @@ test('a page with circles is read without AI', async () => {
   assert.equal((await call('admin', 'GET', `/api/admin/competitions/${n.id}/numbers.pdf`)).status, 200);
   await call('judge', 'POST', '/api/judge/login', { pin: n.pin });
   const send = async (answers) => {
-    const image = await photo(readFileSync(new URL('./fixtures/circle-page.png', import.meta.url)), answers, { width: 1200, height: 1600 });
+    const image = await photo(readFileSync(new URL('./fixtures/small-circle-page.png', import.meta.url)), answers, { width: 1200, height: 1600 });
     const { body } = await call('judge', 'POST', '/api/judge/sheets', image, 'image/jpeg');
     for (;;) {
       const sheet = (await call('judge', 'GET', `/api/judge/sheets/${body.id}`)).body;

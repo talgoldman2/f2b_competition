@@ -5,7 +5,9 @@ import sharp from 'sharp';
 import { PageError, readCircles } from '../server/circles.js';
 import { photo } from './photo.js';
 
-const PAGE = readFileSync(new URL('./fixtures/circle-page.png', import.meta.url)); // page code 7, 15 exercises
+// Page code 7, 15 exercises. The older page has large circles; it is no longer printed but must still be read.
+const PAGE = readFileSync(new URL('./fixtures/small-circle-page.png', import.meta.url));
+const OLD_PAGE = readFileSync(new URL('./fixtures/circle-page.png', import.meta.url));
 const marks = [7.5, 0, 10, 6, 5.5, 8, 9.5, 0.5, 1, 2.5, 3, 4.5, 7, 8.5, 9];
 const answers = { competitor: 12, judge: 10, round: 3, marks };
 const ids = marks.map((_, i) => 100 + i);
@@ -18,9 +20,15 @@ const looks = {
   'blurry, noisy and pencil': { blur: 2, noise: 15, pen: '#777' },
   'small photo of slightly bent paper': { width: 1000, height: 1333, bend: 0.005 },
 };
-for (const [name, look] of Object.entries(looks)) {
+const cases = [
+  ...Object.entries(looks).map(([name, look]) => [name, PAGE, look]),
+  ['filled quickly, in pencil', PAGE, { strokes: 4, pen: '#777', blur: 1.5 }],
+  ['curled paper', PAGE, { bend: 0.01 }],
+  ...Object.entries(looks).map(([name, look]) => [`older page, ${name}`, OLD_PAGE, { ...look, layout: 1 }]),
+];
+for (const [name, page, look] of cases) {
   test(`circles: ${name}`, async () => {
-    const r = await read(await photo(PAGE, answers, look));
+    const r = await read(await photo(page, answers, look));
     assert.deepEqual([r.competitor.number, r.judge.number, r.round.number], [12, 10, 3]);
     assert.deepEqual(r.marks.map((m) => m.mark), marks);
     assert.deepEqual(r.marks.map((m) => m.exerciseId), ids);

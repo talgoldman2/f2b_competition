@@ -10,11 +10,12 @@ function random(seed) {
 
 /**
  * answers: { competitor, judge, round, marks: [7.5, 8, null, ...], extra: [[row, circle]] }
+ * strokes: how thoroughly the circles are filled. layout: which printed page it is (see circles.js)
  * look: tilt (0 to 0.15), turn (quarter turns), shadow (0 to 0.7), blur, noise, bend, pen (colour), size
  */
-export async function photo(pagePng, answers, { tilt = 0.03, turn = 0, shadow = 0.3, blur = 0.8, noise = 6, bend = 0, pen = '#1b2f8a', seed = 1, width = 1500, height = 2000, background = 90, quality = 80 } = {}) {
+export async function photo(pagePng, answers, { tilt = 0.03, turn = 0, shadow = 0.3, blur = 0.8, noise = 6, bend = 0, pen = '#1b2f8a', seed = 1, width = 1500, height = 2000, background = 90, quality = 80, layout = 2, strokes = 10 } = {}) {
   const rnd = random(seed);
-  const g = geometry(answers.marks.length);
+  const g = geometry(answers.marks.length, layout);
   const spots = [];
   const put = (line, i) => spots.push([line.x[i], line.y, line.r]);
   if (answers.competitor != null) {
@@ -33,8 +34,8 @@ export async function photo(pagePng, answers, { tilt = 0.03, turn = 0, shadow = 
   const scribbles = spots.map(([x, y, r]) => {
     const cx = x + (rnd() - 0.5) * r * 0.4, cy = y + (rnd() - 0.5) * r * 0.4;
     let d = '';
-    for (let k = 0; k <= 10; k++) {
-      const v = -0.8 + 0.16 * k, w = Math.sqrt(Math.max(0, 0.8 - v * v)) * (0.85 + rnd() * 0.3);
+    for (let k = 0; k <= strokes; k++) {
+      const v = -0.8 + (1.6 / strokes) * k, w = Math.sqrt(Math.max(0, 0.8 - v * v)) * (0.85 + rnd() * 0.3);
       d += `${k ? 'L' : 'M'}${cx + (k % 2 ? w : -w) * r},${cy + v * r}`;
     }
     return `<path d="${d}" fill="none" stroke="${pen}" stroke-width="1.5" stroke-linejoin="round"/>`;

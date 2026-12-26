@@ -46,7 +46,7 @@ HTTPS is also what lets Android install the app on the home screen. On iPhone us
 
 1. **Admin > New competition**: name, date, rounds, judges, competitors. Check the exercises and K factors.
 2. **Print** a page with the competition's exercises. Two kinds:
-   - **Circles** (free): judges fill one circle per mark. Print ready pages for every judge, competitor and round (names, date and round filled in),
+   - **Circles** (free): judges fill one small circle per mark, under its number. Print ready pages for every judge, competitor and round (names, date and round filled in),
      or a blank page where the judge also fills in the numbers from the number list.
      Marks are in half points. Room for 99 competitors, 10 judges and 30 exercises. Print again after adding, removing or reordering exercises; pages already printed are still read correctly.
    - **Handwriting**: judges write numbers. Read by AI (paid), or typed in by the admin next to the photo.

@@ -5,15 +5,21 @@ import sharp from 'sharp';
 export const FINDER = { module: 4, at: [[40, 40], [555, 40], [555, 802], [40, 802]] }; // clockwise from top left
 export const CODE = { x: 170, y: 28, cell: 8, height: 12 };
 export const TICK = { size: 7, x: [40, 555] };
-const SYNC = [1, 0, 1, 1];
+// The start of the page code tells the two layouts apart: 1 is the older page with large circles and the numbers
+// inside them, 2 has small circles with the numbers above for the marks. Pages of both kinds are read; only 2 is printed.
+const SYNC = { 1: [1, 0, 1, 1], 2: [1, 1, 0, 1] };
+export const LAYOUT = 2;
 const ID_BITS = 18;
 const CRC_BITS = 10;
 
 const row = (x, step, count) => Array.from({ length: count }, (_, i) => x + i * step);
 /** Where every circle is on a page with `count` exercises. */
-export function geometry(count) {
+export function geometry(count, layout = LAYOUT) {
   const top = 184;
   const rowHeight = Math.min(36, (768 - top) / Math.max(count, 1));
+  const small = layout === 2;
+  const r = small ? Math.min(4.2, rowHeight * 0.18) : Math.min(8, rowHeight / 2 - 2.3);
+  const down = small ? r * 1.2 : 0; // room for the number above
   return {
     header: {
       tens: { y: 122, r: 6.5, x: row(308, 18, 10) },
@@ -25,7 +31,7 @@ export function geometry(count) {
     rowHeight,
     // Circles 0 to 10, then the half point.
     rows: Array.from({ length: count }, (_, i) => ({
-      y: top + (i + 0.5) * rowHeight, r: Math.min(8, rowHeight / 2 - 2.3), x: [...row(68, 21, 11), 305],
+      y: top + (i + 0.5) * rowHeight + down, r, small, x: [...row(68, 21, 11), 305],
     })),
   };
 }
@@ -42,11 +48,12 @@ function crc(id) {
 const bitsOf = (n, count) => Array.from({ length: count }, (_, i) => (n >> (count - 1 - i)) & 1);
 const numberOf = (bits) => bits.reduce((n, b) => n * 2 + b, 0);
 /** The printed page code: a fixed start, the page id and a check value. */
-export const codeBits = (id) => [...SYNC, ...bitsOf(id, ID_BITS), ...bitsOf(crc(id), CRC_BITS)];
+export const codeBits = (id, layout = LAYOUT) => [...SYNC[layout], ...bitsOf(id, ID_BITS), ...bitsOf(crc(id), CRC_BITS)];
 function decode(bits) {
-  if (SYNC.some((b, i) => bits[i] !== b)) return null;
+  const layout = [1, 2].find((n) => SYNC[n].every((b, i) => bits[i] === b));
+  if (!layout) return null;
   const id = numberOf(bits.slice(4, 4 + ID_BITS));
-  return id > 0 && crc(id) === numberOf(bits.slice(4 + ID_BITS)) ? id : null;
+  return id > 0 && crc(id) === numberOf(bits.slice(4 + ID_BITS)) ? { id, layout } : null;
 }
 
 /** A page that could not be read. The message is shown to the judge. */
@@ -184,8 +191,8 @@ function findPage(img) {
     const around = [...four].sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx)).map((m) => [m.x, m.y]);
     for (let turn = 0; turn < 4; turn++) {
       const map = projection(FINDER.at, [...around.slice(turn), ...around.slice(0, turn)]);
-      const id = map && readCode(img, map);
-      if (id) return { id, map };
+      const code = map && readCode(img, map);
+      if (code) return { ...code, map };
     }
   }
   return { markers: markers.length };
@@ -211,20 +218,48 @@ function tickOffset(img, map, x, y) {
   return high - low > 50 && n > expected * 0.5 && n < expected * 1.8 ? [sx / n, sy / n] : null;
 }
 
+// Points on a printed circle, and just outside it at the sides and below (the number is above).
+const RING = row(0, Math.PI / 8, 16).map((a) => [Math.cos(a), Math.sin(a)]);
+const AROUND = RING.filter(([, dy]) => dy > -0.1);
+/**
+ * Paper that curls can move the middle of a row while its side marks stay in place, and small circles are easily
+ * missed. Finds the shift and the bow (in points, down) that put the row on its printed circles.
+ */
+function followRow(at, xs, y, r) {
+  let best = { score: -Infinity };
+  for (let bow = -8; bow <= 8; bow += 0.5) for (let shift = -1.5; shift <= 1.5; shift += 0.5) {
+    const down = (x) => shift + bow * 4 * across(x) * (1 - across(x));
+    let score = -(Math.abs(bow) + Math.abs(shift)) * 0.3; // when in doubt, flat
+    for (const x of xs) {
+      const cy = y + down(x);
+      let ring = 0, around = 0;
+      for (const [dx, dy] of RING) ring += at(x, x + dx * r, cy + dy * r);
+      for (const [dx, dy] of AROUND) around += at(x, x + dx * r * 1.5, cy + dy * r * 1.5);
+      score += Math.min(around / AROUND.length - ring / RING.length, 60); // a filled circle counts no more than an empty one
+    }
+    if (score > best.score) best = { score, down };
+  }
+  return best.down;
+}
+const across = (x) => (x - TICK.x[0]) / (TICK.x[1] - TICK.x[0]);
+
 /** Darkness from 0 (paper) to 1 (black) inside each circle of a row. */
-function darkness(img, map, { x: xs, y, r }) {
+function darkness(img, map, { x: xs, y, r, small }) {
   const left = tickOffset(img, map, TICK.x[0], y), right = tickOffset(img, map, TICK.x[1], y);
   const a = left ?? right ?? [0, 0], b = right ?? left ?? [0, 0];
+  // The photo at a page point that belongs to the circle at x.
+  const at = (x, px, py) => {
+    const [u, v] = map(px, py);
+    const t = across(x);
+    return pixel(img, [u + a[0] + (b[0] - a[0]) * t, v + a[1] + (b[1] - a[1]) * t]);
+  };
+  const down = small ? followRow(at, xs, y, r) : () => 0;
   return xs.map((x) => {
-    const t = (x - TICK.x[0]) / (TICK.x[1] - TICK.x[0]);
-    const at = (px, py) => {
-      const [u, v] = map(px, py);
-      return pixel(img, [u + a[0] + (b[0] - a[0]) * t, v + a[1] + (b[1] - a[1]) * t]);
-    };
+    const cy = y + down(x);
     const near = [];
     let sum = 0, n = 0;
     for (let dy = -2.1; dy <= 2.1; dy += 0.15) for (let dx = -2.1; dx <= 2.1; dx += 0.15) {
-      const v = at(x + dx * r, y + dy * r);
+      const v = at(x, x + dx * r, cy + dy * r);
       near.push(v);
       if (Math.hypot(dx, dy) < 0.74) { sum += v; n++; }
     }
@@ -263,7 +298,7 @@ export async function readCircles(image, getExercises) {
   }
   const exerciseIds = getExercises(page.id);
 
-  const g = geometry(exerciseIds.length);
+  const g = geometry(exerciseIds.length, page.layout);
   const lines = [...Object.values(g.header), ...g.rows].map((line) => darkness(img, page.map, line));
   // Most circles are empty, so the middle value is what "empty" looks like in this photo.
   const sorted = lines.flat().sort((a, b) => a - b);
