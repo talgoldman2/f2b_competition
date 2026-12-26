@@ -74,7 +74,10 @@ test('admin area needs the password', async () => {
 });
 test('judge password, and a judge is not an admin', async () => {
   assert.equal((await call('judge', 'POST', '/api/judge/sheets', PNG, 'image/png')).status, 401);
-  assert.equal((await call('judge', 'POST', '/api/judge/login', { pin: c.pin })).status, 200);
+  const login = await call('judge', 'POST', '/api/judge/login', { pin: c.pin });
+  assert.equal(login.status, 200);
+  assert.deepEqual(login.body, { name: 'Cup', date: '2026-12-25', status: 'live' });
+  assert.deepEqual((await call('judge', 'GET', '/api/judge/me')).body, login.body);
   assert.equal((await call('judge', 'GET', '/api/admin/competitions')).status, 401);
 });
 async function approve(sheet) {

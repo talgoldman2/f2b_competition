@@ -68,7 +68,7 @@ function createForm() {
 function frame(tab, ...content) {
   const link = (id, label) => h('a', { href: `#c/${comp.id}/${id}`, 'aria-current': tab === id ? 'page' : null }, label);
   show(hero(h('a', { href: '#', class: 'back' }, 'כל התחרויות'),
-    h('div', { class: 'bar' }, h('h1', {}, h('bdi', {}, comp.name)), h('a', { class: 'button', href: `/?c=${comp.id}`, target: '_blank' }, 'פתיחת התוצאות')),
+    h('div', { class: 'bar' }, h('div', { class: 'title' }, h('h1', {}, h('bdi', {}, comp.name)), h('p', { class: 'muted' }, showDate(comp.date))), h('a', { class: 'button', href: `/?c=${comp.id}`, target: '_blank' }, 'פתיחת התוצאות')),
     h('nav', { class: 'tabs' }, link('setup', 'הגדרות'), link('exercises', 'תרגילים'), link('print', 'הדפסה'),
       link('scans', comp.toCheck ? `סריקות (${comp.toCheck})` : 'סריקות'), link('results', 'תוצאות'))),
     ...content);

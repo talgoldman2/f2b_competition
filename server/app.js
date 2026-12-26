@@ -106,6 +106,7 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
   // ---------- Judges ----------
   const judge = express.Router();
   app.use('/api/judge', judge);
+  const forJudge = ({ name, date, status }) => ({ name, date, status });
   judge.post('/login', (req, res) => {
     if (judgeLimit.blocked(req.ip)) throw new HttpError(429, 'יותר מדי סיסמאות שגויות. יש להמתין 15 דקות.');
     const pin = String(req.body?.pin ?? '');
@@ -115,14 +116,14 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
       throw new HttpError(401, 'סיסמה שגויה. אפשר לקבל את 4 הספרות ממנהל התחרות.');
     }
     auth.loginJudge(req, res, c);
-    res.json({ name: c.name, status: c.status });
+    res.json(forJudge(c));
   });
   judge.post('/logout', (req, res) => { res.clearCookie('f2b_judge', { path: '/' }); res.json({}); });
   judge.use((req, res, next) => {
     req.competition = auth.judgeCompetition(req, getCompetition);
     next(req.competition ? undefined : new HttpError(401, 'יש להזין את סיסמת השופטים.'));
   });
-  judge.get('/me', (req, res) => res.json({ name: req.competition.name, status: req.competition.status }));
+  judge.get('/me', (req, res) => res.json(forJudge(req.competition)));
   judge.post('/sheets', express.raw({ type: ['image/jpeg', 'image/png'], limit: '4mb' }), (req, res) => {
     if (req.competition.status !== 'live') throw conflict('התחרות הסתיימה. אי אפשר להוסיף דפים.');
     const mime = Buffer.isBuffer(req.body) && imageType(req.body);

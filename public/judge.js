@@ -104,7 +104,7 @@ const fresh = (input) => () => { retakeId = retakeBox = null; input.click(); };
 
 function scanner(c) {
   show(
-    hero(h('div', { class: 'bar' }, h('h1', {}, h('bdi', {}, c.name)),
+    hero(h('div', { class: 'bar' }, h('div', { class: 'title' }, h('h1', {}, h('bdi', {}, c.name)), h('p', { class: 'muted' }, showDate(c.date))),
       h('button', { class: 'link', onclick: async () => { await api('POST', '/judge/logout', {}).catch(() => {}); list.replaceChildren(); start(); } }, 'יציאה'))),
     c.status === 'finished'
       ? h('p', { class: 'card empty' }, 'התחרות הסתיימה. אי אפשר להוסיף דפים.')
