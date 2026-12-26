@@ -115,6 +115,18 @@ test('scans give the final score', async () => {
   assert.equal(body.pin, undefined);
   assert.equal(body.competition.pin, undefined);
 });
+test('the admin sees the score of every judge, the public does not', async () => {
+  const path = `/api/admin/competitions/${c.id}/results`;
+  assert.equal((await call('public', 'GET', path)).status, 401);
+  assert.equal((await call('public', 'GET', `${path}.pdf`)).status, 401);
+  const { body } = await call('admin', 'GET', path);
+  assert.deepEqual(body.judges, ['Ann', 'Bob']);
+  const [zed, dana] = body.rows;
+  assert.deepEqual(zed.rounds.map((r) => r.byJudge), [[650, 910], [1040, 1040], [910, 910]]);
+  assert.deepEqual(dana.rounds[0], { score: null, judges: 1, byJudge: [1170, null] });
+  assert.equal((await call('admin', 'GET', `${path}.pdf`)).body.subarray(0, 5).toString(), '%PDF-');
+  assert.doesNotMatch(JSON.stringify((await call('public', 'GET', `/api/results/${c.id}`)).body), /byJudge|Ann/);
+});
 test('unclear, missing, duplicate and failed pages are never counted', async () => {
   const good = page(c, 1, 1, 1, 6);
   nextRead = { ...good, marks: good.marks.map((m, i) => (i === 3 ? { ...m, mark: null } : m)) };

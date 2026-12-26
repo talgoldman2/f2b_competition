@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createAuth, createLimiter } from './auth.js';
 import { MAX_PEOPLE, activeExercises, addPerson, blankPageId, circlePageId, defaultExercises, getSecret, incompleteFlights, listOf, newPin, results, setDefaultExercises } from './db.js';
-import { circleSheetPdf, numbersPdf, scoreSheetPdf } from './pdf.js';
+import { circleSheetPdf, numbersPdf, resultsPdf, scoreSheetPdf } from './pdf.js';
 import { createSheets, isDate } from './sheets.js';
 
 const MAX_EXERCISES = 30;
@@ -313,6 +313,8 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
     req.flights = judges.flatMap((judge) => printed.flatMap((round) => competitors.map((competitor) => ({ round, judge, competitor, date }))));
   });
   pdf('numbers', (res, cid) => numbersPdf(res, { competition: getCompetition(cid), judges: listOf(db, 'judges', cid), competitors: listOf(db, 'competitors', cid) }));
+  pdf('results', (res, cid) => resultsPdf(res, results(db, cid, { perJudge: true })));
+  admin.get(`${base}/:cid/results`, (req, res) => res.json(results(db, req.competition.id, { perJudge: true })));
   pdf('score-sheet', (res, cid, exercises) => scoreSheetPdf(res, exercises));
 
   admin.get(`${base}/:cid/sheets`, (req, res) => res.json(sheets.list(req.competition.id).map(sheets.view)));

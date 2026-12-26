@@ -1,4 +1,4 @@
-import { api, h, hero, joined, passwordForm, show, showDate, toast } from './lib.js';
+import { api, h, hero, joined, passwordForm, show, showDate, showScore, toast } from './lib.js';
 
 let comp = null;
 let timer = null;
@@ -70,8 +70,9 @@ function frame(tab, ...content) {
   show(hero(h('a', { href: '#', class: 'back' }, 'כל התחרויות'),
     h('div', { class: 'bar' }, h('h1', {}, h('bdi', {}, comp.name)), h('a', { class: 'button', href: `/?c=${comp.id}`, target: '_blank' }, 'פתיחת התוצאות')),
     h('nav', { class: 'tabs' }, link('setup', 'הגדרות'), link('exercises', 'תרגילים'), link('print', 'הדפסה'),
-      link('scans', comp.toCheck ? `סריקות (${comp.toCheck})` : 'סריקות'))),
+      link('scans', comp.toCheck ? `סריקות (${comp.toCheck})` : 'סריקות'), link('results', 'תוצאות'))),
     ...content);
+  document.querySelector('.tabs [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 /** Runs a change, keeps the returned competition and draws the tab again. */
 const change = (redraw, fn, done) => act(async (e) => {
@@ -237,6 +238,33 @@ async function scans() {
       : h('p', { class: 'card empty' }, 'אין עדיין דפים. הם יופיעו כאן ברגע ששופט יסרוק דף.'));
 }
 
+let shown = ''; // what the results tab shows now, so it is drawn again only after a change
+async function resultsTab() {
+  const data = await api('GET', url('/results'));
+  const next = JSON.stringify([comp, data]);
+  if (document.querySelector('.scores-page') && shown === next) return;
+  shown = next;
+  const { competition: c, judges, rows } = data;
+  const nth = Array.from({ length: c.rounds }, (_, i) => i);
+  const best = c.rounds >= 3;
+  const name = (p) => h('th', { scope: 'row', class: 'who-is' }, h('bdi', {}, p.name));
+  const table = (title, head, body, ...more) => h('section', { class: 'card' }, h('h2', {}, title),
+    h('div', { class: 'scroll' }, h('table', { class: 'scores' }, h('thead', {}, h('tr', {}, head.map((t) => h('th', { scope: 'col', class: t === 'מתחרה' ? 'who-is' : null }, h('bdi', {}, t))))), h('tbody', {}, body))), ...more);
+  const byNumber = [...rows].sort((a, b) => a.number - b.number);
+  frame('results', !rows.length || !judges.length ? h('p', { class: 'card empty' }, 'יש להוסיף קודם שופטים ומתחרים.') : h('div', { class: 'scores-page' },
+    h('div', { class: 'bar' }, h('p', { class: 'muted' }, 'רק דפים מאושרים נספרים. הממוצע מופיע אחרי אישור הדפים של כל השופטים.'),
+      comp.exercises.length > 0 && h('a', { class: 'button primary', href: `/api${url('/results.pdf')}`, target: '_blank' }, 'ייצוא ל-PDF')),
+    nth.map((r) => table(`סבב ${r + 1}`, ['מתחרה', ...judges, 'ממוצע'], byNumber.map((p) => h('tr', {}, name(p),
+      p.rounds[r].byJudge.map((s) => h('td', {}, s === null ? '–' : s.toFixed(1))), h('td', { class: 'sum' }, showScore(p.rounds[r].score)))))),
+    table('סיכום', ['מקום', 'מתחרה', ...nth.map((r) => `סבב ${r + 1}`), c.status === 'finished' ? 'תוצאה סופית' : 'תוצאה'], rows.map((p) => h('tr', {}, h('td', {}, p.place ?? '–'), name(p),
+      p.rounds.map((x, i) => {
+        const counted = p.counted.includes(i + 1);
+        return h('td', {}, best && counted ? h('mark', { title: 'נבחר לחישוב' }, showScore(x.score ?? 0)) : showScore(x.score ?? (counted ? 0 : null)));
+      }), h('td', { class: 'sum' }, showScore(p.final)))),
+    h('p', { class: 'muted note' }, best ? 'התוצאה היא ממוצע שני הסבבים הגבוהים. הסבבים שנבחרו לחישוב מודגשים.'
+      : c.rounds === 2 ? 'התוצאה היא ממוצע שני הסבבים.' : 'התוצאה היא הניקוד של הסבב.'))));
+}
+
 /** The fields of one page. Used to approve a scan, to correct a page and to type results in by hand. */
 function sheetFields(s) {
   const choose = (list, value) => {
@@ -344,13 +372,14 @@ async function route() {
     else if (tab === 'print') print();
     else if (tab === 'manual') manual();
     else if (tab === 'scan') await scanDetail(Number(sub));
-    else if (tab === 'scans') {
-      await scans();
+    else if (tab === 'scans' || tab === 'results') {
+      const draw = tab === 'scans' ? scans : resultsTab;
+      await draw();
       timer = setInterval(act(async () => {
         const next = await api('GET', url());
-        if (!/\/scans$/.test(location.hash)) return;
+        if (!location.hash.endsWith(`/${tab}`)) return;
         comp = next;
-        await scans();
+        await draw();
       }), 4000);
     } else setup();
   } catch (err) {

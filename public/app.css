@@ -124,6 +124,16 @@ select { appearance: none; padding-inline-end: 2.2rem; background: #fff url(/che
 .results tr.changed { animation: flash 2.5s; }
 @keyframes flash { 0%, 40% { background: #ffe9c2; } }
 
+/* Admin results: plain tables. The names stay in view when a wide table scrolls. */
+.scores-page { display: grid; gap: 1.1rem; grid-template-columns: minmax(0, 1fr); }
+.scores { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.scores th, .scores td { padding: .6rem .7rem; text-align: center; border-bottom: 1px solid var(--line); }
+.scores td { white-space: nowrap; }
+.scores thead th { font-size: .85rem; font-weight: 600; color: var(--muted); vertical-align: bottom; }
+.scores .who-is { position: sticky; inset-inline-start: 0; background: var(--card); text-align: start; font-weight: 600; min-width: 6.5rem; max-width: 14rem; overflow-wrap: anywhere; }
+.scores .sum { font-weight: 700; }
+.scores mark { display: inline-block; padding: .1rem .5rem; border-radius: 8px; background: #ffe3a3; color: var(--ink); font-weight: 700; }
+
 /* Judge */
 .shoot { width: 100%; min-height: 230px; font-size: 1.6rem; flex-direction: column; gap: .8rem; border: 0; border-radius: 22px; background: linear-gradient(#d94a14, #b8380a); box-shadow: 0 10px 26px #b8380a4d; }
 .shoot:hover { background: linear-gradient(#cc4310, #a93208); }
@@ -249,7 +259,11 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
   .exercises li > input { flex-basis: calc(100% - 3rem); }
   .exercises .k { margin-inline: 1.7rem auto; }
   .tabs { gap: 0; }
-  .tabs a { padding-inline: .7rem; }
+  .tabs a { padding-inline: .55rem; font-size: .95rem; }
+  .scores { font-size: .86rem; }
+  .scores th, .scores td { padding: .6rem .3rem; }
+  .scores .who-is { min-width: 4.6rem; max-width: 7rem; }
+  .scores mark { padding-inline: .25rem; }
   .step strong { font-size: .95rem; }
   .s1 strong { font-size: 1.05rem; }
   .scroll { margin-top: 0; }

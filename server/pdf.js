@@ -97,8 +97,8 @@ function drawPage(doc, exercises) {
     L, doc.page.height - 54, W, { size: 8 });
 }
 
-function newDoc(out, title) {
-  const doc = new PDFDocument({ size: 'A4', margin: 0, info: { Title: title, Language: 'he' } });
+function newDoc(out, title, layout = 'portrait') {
+  const doc = new PDFDocument({ size: 'A4', layout, margin: 0, info: { Title: title, Language: 'he' } });
   for (const [name, weight, fallback] of [['regular', 400, 'DejaVuSans.ttf'], ['bold', 700, 'DejaVuSans-Bold.ttf']]) {
     for (const [script] of SCRIPTS) doc.registerFont(`${name}-${script}`, join(rubik, `rubik-${script}-${weight}.ttf`));
     doc.registerFont(`${name}-other`, join(dejavu, fallback));
@@ -227,5 +227,76 @@ export function numbersPdf(out, { competition, judges, competitors }) {
     }
     y += 14;
   }
+  doc.end();
+}
+
+/** Every result: a table for each round with every judge's score, then the summary. `data` is results(..., { perJudge: true }). */
+export function resultsPdf(out, { competition: c, judges, maxScore, rows }) {
+  const doc = newDoc(out, `תוצאות: ${c.name}`, judges.length > 6 ? 'landscape' : 'portrait');
+  const line = writer(doc);
+  const L = 42, W = doc.page.width - 84, bottom = doc.page.height - 40;
+  const rowH = 20, headH = 28;
+  let y = 36;
+  const finished = c.status === 'finished';
+  line(c.name, L + 50, y, W - 50, { font: 'bold', size: 20 });
+  logo(doc, L, y + 4, 38);
+  // Separate pieces, so the date keeps its own direction.
+  const facts = [c.date.split('-').reverse().join('/'), c.location, `ניקוד מרבי: ${maxScore}`, finished ? 'תוצאות סופיות' : 'תוצאות ביניים'].filter(Boolean);
+  facts.forEach((f, i) => line(f, L + W - (i + 1) * (W / facts.length), y + 29, W / facts.length - 6, { size: 10.5 }));
+  y += 56;
+
+  /** cols: [{ label, width }] from right to left. Cells: { text, bold, boxed }. The first column is a name. */
+  const table = (title, cols, body) => {
+    const xs = cols.map((_, i) => L + W - cols.slice(0, i + 1).reduce((a, col) => a + col.width, 0));
+    const cell = (i, top, h, draw) => { doc.save().rect(xs[i], top, cols[i].width, h).clip(); draw(xs[i] + 4, cols[i].width - 8); doc.restore(); };
+    const align = (i) => (cols[i].name ? 'right' : 'center');
+    const head = (text) => {
+      line(text, L, y, W, { font: 'bold', size: 13 });
+      y += 20;
+      doc.roundedRect(L, y, W, headH, 5).fill(INK);
+      cols.forEach((col, i) => cell(i, y, headH, (x, w) => {
+        // A long name goes on two lines.
+        const words = String(col.label).split(/\s+/);
+        const half = Math.ceil(words.length / 2);
+        const parts = words.length > 1 && w < 90 && col.label.length > 7 ? [words.slice(0, half).join(' '), words.slice(half).join(' ')] : [col.label];
+        parts.forEach((p, n) => line(p, x, y + (parts.length > 1 ? 3.5 + n * 11 : 8.5), w, { font: 'bold', size: 9, align: align(i), color: '#fff' }));
+      }));
+      y += headH;
+    };
+    const height = 20 + headH + body.length * rowH;
+    // On one page when it fits on one. A longer table starts here if there is room for a few rows.
+    if (y + (height <= bottom - 36 ? height : 20 + headH + 3 * rowH) > bottom) { doc.addPage(); y = 36; }
+    head(title);
+    for (const cells of body) {
+      if (y + rowH > bottom) { doc.addPage(); y = 36; head(`${title} (המשך)`); }
+      cells.forEach((v, i) => cell(i, y, rowH, (x, w) => {
+        if (v.boxed) doc.lineWidth(1.1).strokeColor(INK).roundedRect(x + w / 2 - Math.min(w, 58) / 2, y + 2.5, Math.min(w, 58), rowH - 5, 4).stroke();
+        line(v.text, x, y + 4, w, { size: 10, align: align(i), font: v.bold ? 'bold' : 'regular' });
+      }));
+      y += rowH;
+      doc.lineWidth(0.4).strokeColor(EDGE).moveTo(L, y).lineTo(L + W, y).stroke();
+    }
+    y += 22;
+  };
+
+  const show = (n, digits = 2) => (n === null ? '–' : n.toFixed(digits));
+  const nameW = Math.min(170, W * 0.28);
+  const lastW = 70;
+  const nth = Array.from({ length: c.rounds }, (_, i) => i);
+  const byNumber = [...rows].sort((a, b) => a.number - b.number);
+  for (const r of nth) {
+    table(`סבב ${r + 1}`, [{ label: 'מתחרה', width: nameW, name: true },
+      ...judges.map((label) => ({ label, width: (W - nameW - lastW) / judges.length })), { label: 'ממוצע', width: judges.length ? lastW : W - nameW }],
+    byNumber.map((p) => [{ text: p.name }, ...p.rounds[r].byJudge.map((s) => ({ text: show(s, 1) })), { text: show(p.rounds[r].score), bold: true }]));
+  }
+  const best = c.rounds >= 3;
+  table('סיכום', [{ label: 'מקום', width: 40 }, { label: 'מתחרה', width: nameW, name: true },
+    ...nth.map((r) => ({ label: `סבב ${r + 1}`, width: (W - nameW - 40 - lastW) / c.rounds })), { label: finished ? 'תוצאה סופית' : 'תוצאה', width: lastW }],
+  rows.map((p) => [{ text: p.place ?? '–' }, { text: p.name },
+    ...p.rounds.map((x, i) => { const counted = p.counted.includes(i + 1); return { text: show(x.score ?? (counted ? 0 : null)), bold: best && counted, boxed: best && counted }; }),
+    { text: show(p.final), bold: true }]));
+  if (y > bottom - 4) { doc.addPage(); y = 36; }
+  line(best ? 'התוצאה היא ממוצע שני הסבבים הגבוהים. הסבבים שנבחרו לחישוב מסומנים במסגרת.' : c.rounds === 2 ? 'התוצאה היא ממוצע שני הסבבים.' : 'התוצאה היא הניקוד של הסבב.',
+    L, y - 14, W, { size: 9 });
   doc.end();
 }

@@ -254,14 +254,18 @@ export function incompleteFlights(db, competitionId) {
     ({ competitor, round, missing: judges.filter((j) => !done.has(j.id)).map((j) => j.name) }));
 }
 
-/** The full results table, always calculated from the stored marks. */
-export function results(db, competitionId) {
+/**
+ * The full results table, always calculated from the stored marks.
+ * `perJudge` adds the judges and each one's score. Only for the admin: it also shows rounds that are not complete yet.
+ */
+export function results(db, competitionId, { perJudge = false } = {}) {
   const c = db
     .prepare('SELECT id, name, location, date, rounds, status FROM competitions WHERE id = ?')
     .get(competitionId);
   if (!c) return null;
   const exercises = activeExercises(db, competitionId);
-  const judgeCount = listOf(db, 'judges', competitionId).length;
+  const judges = listOf(db, 'judges', competitionId);
+  const judgeCount = judges.length;
 
   const marks = new Map();
   for (const m of db
@@ -275,24 +279,26 @@ export function results(db, competitionId) {
   }
   const byFlight = new Map();
   for (const s of db
-    .prepare("SELECT id, competitor_id, round FROM sheets WHERE competition_id = ? AND status = 'accepted'")
+    .prepare("SELECT id, competitor_id, judge_id, round FROM sheets WHERE competition_id = ? AND status = 'accepted'")
     .all(competitionId)) {
     const key = `${s.competitor_id}:${s.round}`;
     if (!byFlight.has(key)) byFlight.set(key, []);
-    byFlight.get(key).push(flightScore(marks.get(s.id) ?? {}, exercises));
+    byFlight.get(key).push({ judge: s.judge_id, score: flightScore(marks.get(s.id) ?? {}, exercises) });
   }
 
   const rows = listOf(db, 'competitors', competitionId).map((p) => {
     const rounds = Array.from({ length: c.rounds }, (_, i) => {
-      const scores = byFlight.get(`${p.id}:${i + 1}`) ?? [];
-      return { score: roundScore(scores, judgeCount), judges: scores.length };
+      const flight = byFlight.get(`${p.id}:${i + 1}`) ?? [];
+      const round = { score: roundScore(flight.map((f) => f.score), judgeCount), judges: flight.length };
+      return perJudge ? { ...round, byJudge: judges.map((j) => flight.find((f) => f.judge === j.id)?.score ?? null) } : round;
     });
     const { score, counted } = finalScore(rounds.map((r) => r.score), { finished: c.status === 'finished' });
-    return { id: p.id, name: p.name, rounds, final: score, counted };
+    return { id: p.id, name: p.name, ...(perJudge && { number: p.number }), rounds, final: score, counted };
   });
   return {
     competition: c,
     judgeCount,
+    ...(perJudge && { judges: judges.map((j) => j.name) }),
     maxScore: exercises.reduce((s, e) => s + e.k * 10, 0),
     rows: rank(rows),
   };
