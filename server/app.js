@@ -299,7 +299,7 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
     draw(res, req.competition.id, exercises, req);
   });
   pdf('circles', (res, cid, exercises) => circleSheetPdf(res, blankPageId(db, exercises), exercises));
-  // A ready page for every flight and judge. In the order they are used: round, then a pile for each judge.
+  // A ready page for every flight and judge. A pile for each judge, in the order it is used: round, then competitor.
   pdf('flights', (res, cid, exercises, req) => circleSheetPdf(res, circlePageId(db, cid, exercises, req.competition.date), exercises, req.flights), (req) => {
     const { id, rounds, date } = req.competition;
     const only = req.query.round ? whole(Number(req.query.round), 'סבב', 1, rounds) : null;
@@ -309,8 +309,8 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
     if (judges.some((j) => j.number > MAX_PEOPLE.judges) || competitors.some((p) => p.number > MAX_PEOPLE.competitors)) {
       throw bad(`בדף יש מקום ל-${MAX_PEOPLE.judges} שופטים ול-${MAX_PEOPLE.competitors} מתחרים.`);
     }
-    req.flights = Array.from({ length: rounds }, (_, i) => i + 1).filter((r) => !only || r === only)
-      .flatMap((round) => judges.flatMap((judge) => competitors.map((competitor) => ({ round, judge, competitor, date }))));
+    const printed = Array.from({ length: rounds }, (_, i) => i + 1).filter((r) => !only || r === only);
+    req.flights = judges.flatMap((judge) => printed.flatMap((round) => competitors.map((competitor) => ({ round, judge, competitor, date }))));
   });
   pdf('numbers', (res, cid) => numbersPdf(res, { competition: getCompetition(cid), judges: listOf(db, 'judges', cid), competitors: listOf(db, 'competitors', cid) }));
   pdf('score-sheet', (res, cid, exercises) => scoreSheetPdf(res, exercises));

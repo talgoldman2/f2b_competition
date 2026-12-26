@@ -196,7 +196,7 @@ function print() {
   update();
   frame('print',
     h('section', { class: 'card' }, h('h2', {}, 'דפים מוכנים עם עיגולים ', h('span', { class: 'badge accepted' }, 'סריקה חינם')),
-      h('p', { class: 'muted' }, 'דף לכל שופט, לכל מתחרה ולכל סבב. השמות, תאריך התחרות והסבב כבר מלאים, והשופט ממלא רק את הציונים. הדפים מסודרים לפי סבב, ובכל סבב ערימה לכל שופט.'),
+      h('p', { class: 'muted' }, 'דף לכל שופט, לכל מתחרה ולכל סבב. השמות, תאריך התחרות והסבב כבר מלאים, והשופט ממלא רק את הציונים. הדפים מסודרים בערימה לכל שופט, ובכל ערימה לפי סבב ואז לפי מתחרה.'),
       perRound ? h('form', { class: 'grid', action: `/api${url('/flights.pdf')}`, target: '_blank' },
         field('סבב', round),
         h('div', { class: 'full' }, pages, h('div', { class: 'actions' }, h('button', { class: 'primary' }, 'יצירת הדפים'))))
