@@ -196,12 +196,12 @@ function print() {
   update();
   frame('print',
     h('section', { class: 'card' }, h('h2', {}, 'דפים מוכנים עם עיגולים ', h('span', { class: 'badge accepted' }, 'סריקה חינם')),
-      h('p', { class: 'muted' }, 'דף לכל שופט, לכל מתחרה ולכל סבב. השמות, התאריך והסבב כבר מלאים, והשופט ממלא רק את הציונים. הדפים מסודרים לפי סבב, ובכל סבב ערימה לכל שופט.'),
+      h('p', { class: 'muted' }, 'דף לכל שופט, לכל מתחרה ולכל סבב. השמות, תאריך התחרות והסבב כבר מלאים, והשופט ממלא רק את הציונים. הדפים מסודרים לפי סבב, ובכל סבב ערימה לכל שופט.'),
       perRound ? h('form', { class: 'grid', action: `/api${url('/flights.pdf')}`, target: '_blank' },
-        field('סבב', round), field('תאריך', h('input', { type: 'date', name: 'date', required: true, value: comp.date })),
+        field('סבב', round),
         h('div', { class: 'full' }, pages, h('div', { class: 'actions' }, h('button', { class: 'primary' }, 'יצירת הדפים'))))
         : h('p', {}, 'יש להוסיף קודם שופטים ומתחרים.'),
-      h('p', { class: 'muted' }, 'אחרי שינוי בשופטים, במתחרים או בתרגילים יש להדפיס דפים חדשים.')),
+      h('p', { class: 'muted' }, 'אחרי שינוי בתאריך התחרות, בשופטים, במתחרים או בתרגילים יש להדפיס דפים חדשים.')),
     h('div', { class: 'cols' }, h('section', { class: 'card' }, h('h2', {}, 'דף ריק עם עיגולים'),
       h('p', { class: 'muted' }, 'דף רזרבי, בלי שמות ותאריך. מתאים לכל תחרות עם אותם תרגילים. השופט ממלא גם את מספר המתחרה, מספר השופט והסבב לפי רשימת המספרים.'),
       h('div', { class: 'actions' }, open('circles', 'דף ריק'), open('numbers', 'רשימת מספרים'))),

@@ -232,13 +232,13 @@ test('a page with circles is read without AI', async () => {
   assert.equal(sheet.marks.find((m) => m.exerciseId === n.exercises[0].id).mark, 3);
   assert.equal(sheet.total, 130 * 7.5 - 2 * 4.5);
   assert.equal((await approve(sheet)).status, 200);
-  // A ready page has its date printed; the day of the scan does not matter.
+  // A ready page always has the competition's date printed; the day of the scan does not matter.
+  assert.equal((await call('admin', 'PATCH', `/api/admin/competitions/${n.id}`, { date: '2027-01-02' })).status, 200);
   const flights = `/api/admin/competitions/${n.id}/flights.pdf`;
   const count = async (query) => (await call('admin', 'GET', flights + query)).body.toString('latin1').match(/\/Type \/Page\b/g).length;
-  assert.equal(await count('?date=2027-01-02'), 2 * 2 * 3);
-  assert.equal(await count('?date=2027-01-02&round=2'), 4);
-  assert.equal((await call('admin', 'GET', flights)).status, 400);
-  assert.equal((await call('admin', 'GET', `${flights}?date=2027-01-02&round=4`)).status, 400);
+  assert.equal(await count(''), 2 * 2 * 3);
+  assert.equal(await count('?round=2&date=2030-05-05'), 4);
+  assert.equal((await call('admin', 'GET', `${flights}?round=4`)).status, 400);
   db.prepare("UPDATE printed_pages SET id = id + 1000 WHERE competition_id = ? AND flight_date = ''").run(n.id);
   db.prepare("UPDATE printed_pages SET id = 7 WHERE competition_id = ? AND flight_date != ''").run(n.id);
   assert.equal((await send({ ...answers, round: 1 })).date, '2027-01-02');

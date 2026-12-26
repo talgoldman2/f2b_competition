@@ -300,10 +300,8 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
   });
   pdf('circles', (res, cid, exercises) => circleSheetPdf(res, blankPageId(db, exercises), exercises));
   // A ready page for every flight and judge. In the order they are used: round, then a pile for each judge.
-  pdf('flights', (res, cid, exercises, req) => circleSheetPdf(res, circlePageId(db, cid, exercises, req.query.date), exercises, req.flights), (req) => {
-    const { id, rounds } = req.competition;
-    const { date } = req.query;
-    if (!isDate(date)) throw bad('שדה חובה: תאריך.');
+  pdf('flights', (res, cid, exercises, req) => circleSheetPdf(res, circlePageId(db, cid, exercises, req.competition.date), exercises, req.flights), (req) => {
+    const { id, rounds, date } = req.competition;
     const only = req.query.round ? whole(Number(req.query.round), 'סבב', 1, rounds) : null;
     const judges = listOf(db, 'judges', id);
     const competitors = listOf(db, 'competitors', id);
