@@ -170,7 +170,22 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
 .comps .card:hover { border-color: var(--sky); box-shadow: 0 2px 4px #0f274214, 0 10px 28px #0f274221; }
 .comps strong { font-weight: 600; font-size: 1.08rem; }
 .comps .muted { flex: 1 1 auto; }
-.filters { display: grid; gap: .6rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* One bar with three menus. The whole part opens its menu; one that is in use turns blue. */
+.filters { background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
+.filters .menus { display: grid; grid-template-columns: 1.5fr 1fr 1.5fr; }
+.filters label { position: relative; min-width: 0; cursor: pointer; transition: background .15s; }
+.filters label + label { border-inline-start: 1px solid var(--line); }
+.filters label:hover { background: #f5f8fb; }
+.filters label span { position: absolute; inset-block-start: .6rem; inset-inline-start: 1rem; font-size: .78rem; color: var(--muted); pointer-events: none; }
+.filters select { border: 0; border-radius: 0; background-color: transparent; min-height: 64px; padding: 1.7rem 1rem .5rem 2rem; font-weight: 600; cursor: pointer; white-space: nowrap; overflow: hidden; }
+.filters select:focus { outline: none; }
+.filters select:focus-visible { outline: 3px solid var(--sky); outline-offset: -3px; border-radius: 14px; }
+.filters .on { background: #e3eef8; }
+.filters .on span, .filters .on select { color: var(--sky); }
+.filter-summary { display: flex; justify-content: space-between; align-items: center; padding: .1rem 1rem; border-top: 1px solid var(--line); font-size: .92rem; color: var(--muted); }
+.filter-summary:empty { display: none; }
+.filter-summary b { color: var(--ink); }
+.filter-summary .link { padding-inline: 0; color: var(--sky); }
 .points { font-weight: 700; font-variant-numeric: tabular-nums; }
 .badge { font-size: .82rem; font-weight: 700; padding: .15rem .6rem; border-radius: 99px; background: var(--bad-bg); color: var(--bad); }
 .badge.accepted { background: var(--good-bg); color: var(--good); }
@@ -261,8 +276,8 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
   .exercises li > input { flex-basis: calc(100% - 3rem); }
   .exercises .k { margin-inline: 1.7rem auto; }
   .tabs { gap: 0; }
-  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .filters select:first-child { grid-column: 1 / -1; }
+  .filters label span { inset-inline-start: .75rem; }
+  .filters select { padding-inline: .75rem 1.5rem; background-position: left .6rem center; }
   .tabs a { padding-inline: .55rem; font-size: .95rem; }
   .scores { font-size: .86rem; }
   .scores th, .scores td { padding: .6rem .3rem; }

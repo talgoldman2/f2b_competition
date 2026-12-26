@@ -234,23 +234,24 @@ async function scans() {
   const menus = JSON.stringify([comp.id, comp.name, comp.date, comp.rounds, comp.judges, comp.competitors]);
   if (!scansView?.box.isConnected || scansView.menus !== menus) {
     const box = h('div', { class: 'scans' });
-    const menu = (key, label, all, list) => {
+    const menu = (key, label, list) => {
       const options = list.map((x) => h('option', { value: x.id }, x.name));
-      const el = h('select', { 'aria-label': label, onchange: () => { filter[key] = el.value; drawScans(); } },
-        h('option', { value: '' }, all), options, h('option', { value: 'none' }, 'לא זוהה'));
+      const el = h('select', { onchange: () => { filter[key] = el.value; drawScans(); } },
+        h('option', { value: '' }, 'הכול'), options, h('option', { value: 'none' }, 'לא זוהה'));
       el.value = filter[key];
       if (el.selectedIndex < 0) el.value = filter[key] = ''; // removed from the competition since
-      return el;
+      return h('label', {}, h('span', {}, label), el);
     };
-    const selects = [
-      menu('competitorId', 'סינון לפי מתחרה', 'כל המתחרים', comp.competitors),
-      menu('round', 'סינון לפי סבב', 'כל הסבבים', Array.from({ length: comp.rounds }, (_, i) => ({ id: i + 1, name: `סבב ${i + 1}` }))),
-      menu('judgeId', 'סינון לפי שופט', 'כל השופטים', comp.judges)];
-    scansView = { box, menus, selects };
+    const menusRow = [
+      menu('competitorId', 'מתחרה', comp.competitors),
+      menu('round', 'סבב', Array.from({ length: comp.rounds }, (_, i) => ({ id: i + 1, name: String(i + 1) }))),
+      menu('judgeId', 'שופט', comp.judges)];
+    const summary = h('div', { class: 'filter-summary' });
+    scansView = { box, menus, summary, selects: menusRow.map((m) => m.lastChild) };
     frame('scans',
       h('div', { class: 'bar' }, h('p', { class: 'muted' }, 'ציון של סבב מתפרסם רק אחרי אישור הדפים של כל השופטים.'),
         h('a', { class: 'button primary', href: `#c/${comp.id}/manual` }, 'הזנה ידנית')),
-      h('div', { class: 'filters', role: 'group', 'aria-label': 'סינון הסריקות' }, selects), box);
+      h('div', { class: 'filters', role: 'group', 'aria-label': 'סינון הסריקות' }, h('div', { class: 'menus' }, menusRow), summary), box);
   }
   document.querySelector('.tabs [aria-current]').textContent = scansLabel();
   scansView.sheets = sheets;
@@ -258,12 +259,13 @@ async function scans() {
 }
 
 function drawScans() {
-  const { box, sheets, selects } = scansView;
+  const { box, sheets, selects, summary } = scansView;
   const some = filtered(sheets);
   const active = Object.values(filter).some(Boolean);
+  selects.forEach((el) => el.parentElement.classList.toggle('on', el.value !== ''));
+  summary.replaceChildren(...(active ? [h('p', { role: 'status' }, h('b', {}, some.length), ` מתוך ${sheets.length} דפים`),
+    h('button', { class: 'link', onclick: () => { filter = { ...NO_FILTER }; selects.forEach((el) => { el.value = ''; }); drawScans(); } }, 'ניקוי הסינון')] : []));
   box.replaceChildren(...[
-    active && h('div', { class: 'bar' }, h('p', { class: 'muted', role: 'status' }, `מוצגים ${some.length} מתוך ${sheets.length} דפים`),
-      h('button', { class: 'link', onclick: () => { filter = { ...NO_FILTER }; selects.forEach((el) => { el.value = ''; }); drawScans(); } }, 'ניקוי הסינון')),
     !active && missingPages(),
     some.length ? h('ul', { class: 'comps' }, some.map((s) => h('li', {},
       h('a', { class: `card sheet ${s.status}`, href: `#c/${comp.id}/scan/${s.id}` },
