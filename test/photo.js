@@ -11,13 +11,15 @@ function random(seed) {
 /**
  * answers: { competitor, judge, round, marks: [7.5, 8, null, ...], extra: [[row, circle]] }
  * strokes: how thoroughly the circles are filled. layout: which printed page it is (see circles.js)
+ * extraPen: the colour of the extra circles
  * look: tilt (0 to 0.15), turn (quarter turns), shadow (0 to 0.7), blur, noise, bend, pen (colour), size
  */
-export async function photo(pagePng, answers, { tilt = 0.03, turn = 0, shadow = 0.3, blur = 0.8, noise = 6, bend = 0, pen = '#1b2f8a', seed = 1, width = 1500, height = 2000, background = 90, quality = 80, layout = 2, strokes = 10 } = {}) {
+export async function photo(pagePng, answers, { tilt = 0.03, turn = 0, shadow = 0.3, blur = 0.8, noise = 6, bend = 0, pen = '#1b2f8a', seed = 1, width = 1500, height = 2000, background = 90, quality = 80, layout = 2, strokes = 10, extraPen = pen } = {}) {
   const rnd = random(seed);
   const g = geometry(answers.marks.length, layout);
   const spots = [];
-  const put = (line, i) => spots.push([line.x[i], line.y, line.r]);
+  let colour = pen;
+  const put = (line, i) => spots.push([line.x[i], line.y, line.r, colour]);
   if (answers.competitor != null) {
     put(g.header.tens, Math.floor(answers.competitor / 10));
     put(g.header.ones, answers.competitor % 10);
@@ -29,16 +31,17 @@ export async function photo(pagePng, answers, { tilt = 0.03, turn = 0, shadow = 
     put(g.rows[i], Math.floor(m));
     if (m % 1) put(g.rows[i], 11);
   });
+  colour = extraPen;
   for (const [row, i] of answers.extra ?? []) put(g.rows[row], i);
   // Hand-filled: a scribble that misses the edges a little.
-  const scribbles = spots.map(([x, y, r]) => {
+  const scribbles = spots.map(([x, y, r, ink]) => {
     const cx = x + (rnd() - 0.5) * r * 0.4, cy = y + (rnd() - 0.5) * r * 0.4;
     let d = '';
     for (let k = 0; k <= strokes; k++) {
       const v = -0.8 + (1.6 / strokes) * k, w = Math.sqrt(Math.max(0, 0.8 - v * v)) * (0.85 + rnd() * 0.3);
       d += `${k ? 'L' : 'M'}${cx + (k % 2 ? w : -w) * r},${cy + v * r}`;
     }
-    return `<path d="${d}" fill="none" stroke="${pen}" stroke-width="1.5" stroke-linejoin="round"/>`;
+    return `<path d="${d}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/>`;
   });
   const meta = await sharp(pagePng).metadata();
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${meta.width}" height="${meta.height}" viewBox="0 0 ${PAGE[0]} ${PAGE[1]}">${scribbles.join('')}</svg>`;

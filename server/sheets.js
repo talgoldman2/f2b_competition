@@ -31,6 +31,7 @@ export function fromCircles(c, now, { date: printedDate, notes, people }, scanne
     date: printedDate || new Date(day - day.getTimezoneOffset() * 60e3).toISOString().slice(0, 10),
     unclearFields: ['judge', 'competitor', 'round'].filter((f) => c[f].unclear),
     marks: c.marks,
+    unsure: c.unsure,
   };
 }
 
@@ -66,7 +67,12 @@ export function checkRead(read, { competition, judges, competitors, exercises })
     else if (!validMark(m.mark)) problems.push(`${e.name}: הערך ${m.mark} אינו ציון בין 0 ל-10.`);
     else {
       marks[e.id] = m.mark;
-      if (m.unclear) problems.push(`${e.name}: הציון ${m.mark} לא ברור.`);
+      const why = [
+        m.second !== undefined && `יש סימון גם ב-${m.second}`,
+        m.weakHalf === 'counted' && 'ה-½ סומן חלש ונכלל בציון',
+        m.weakHalf === 'left out' && 'יש סימון חלש ב-½, והוא לא נכלל בציון',
+      ].filter(Boolean);
+      if (m.unclear) problems.push(`${e.name}: הציון ${m.mark} לא ברור${why.length ? ` (${why.join('; ')})` : ''}.`);
     }
   }
   return { judgeId, competitorId, round, date, marks, problems };
@@ -250,6 +256,7 @@ export function createSheets({ db, readPage, onChange }) {
       const readMarks = new Map(read?.marks.map((m) => [m.exerciseId, m]));
       return {
         hasPhoto: !!db.prepare('SELECT 1 FROM sheet_images WHERE sheet_id = ?').get(sheet.id),
+        unsure: (sheet.status === 'review' && read?.unsure) || [],
         read: read && { by: read.by ?? 'ai', judge: read.judgeWritten, competitor: read.competitorWritten, round: read.round, date: read.date, datePrinted: read.datePrinted },
         id: sheet.id, status: sheet.status, round: sheet.round, date: sheet.flight_date,
         judgeId: sheet.judge_id, judge: judges.find((j) => j.id === sheet.judge_id)?.name ?? null,
