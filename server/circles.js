@@ -1,6 +1,7 @@
 // The page with circles: its geometry (shared with the PDF) and the reader. Runs entirely on this
 // server: no internet, no AI. All positions are PDF points on an A4 page, measured from the top left.
 import sharp from 'sharp';
+import { makeClean } from './clean.js';
 
 export const FINDER = { module: 4, at: [[40, 40], [555, 40], [555, 802], [40, 802]] }; // clockwise from top left
 export const CODE = { x: 170, y: 28, cell: 8, height: 12 };
@@ -63,9 +64,11 @@ async function load(image) {
   const { data, info } = await sharp(image).rotate()
     .resize({ width: 1800, height: 1800, fit: 'inside', withoutEnlargement: true })
     .flatten({ background: '#fff' }).toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
-  const { width, height, channels } = info;
+  return darkest(data, info);
+}
+/** The darkest colour channel, so blue, black, red and pencil marks all look dark. */
+function darkest(data, { width, height, channels }) {
   const v = new Uint8Array(width * height);
-  // The darkest colour channel, so blue, black, red and pencil marks all look dark.
   for (let i = 0, p = 0; i < v.length; i++, p += channels) {
     v[i] = channels < 3 ? data[p] : Math.min(data[p], data[p + 1], data[p + 2]);
   }
@@ -198,13 +201,6 @@ function findPage(img) {
   return { markers: markers.length };
 }
 
-/** Where the page is in a photo, or null. `map` takes page points to pixels of the photo at `width`. */
-export async function locatePage(image) {
-  const img = await load(image);
-  const page = findPage(img);
-  return page.id ? { map: page.map, width: img.width } : null;
-}
-
 /** How far a side mark is from where it should be. Corrects for paper that is not flat. */
 function tickOffset(img, map, x, y) {
   const [px, py] = map(x, y);
@@ -290,12 +286,20 @@ function choose(levels) {
 
 const RETAKE = 'יש לצלם שוב את כל הדף, כולל ארבעת הריבועים בפינות.';
 
+/** The clean picture of a page with circles, as a JPEG. Null if the page cannot be found in the photo. */
+export async function cleanPage(image) {
+  const img = await load(image);
+  const page = findPage(img);
+  return page.id ? (await makeClean(image, page.map, img.width)).jpeg : null;
+}
+
 /**
- * Reads a photo of a page with circles.
+ * Reads a photo of a page with circles: finds the page, makes a clean picture of it, and reads the marks from that.
+ * `onClean` gets the clean picture, also when the page then turns out not to belong here.
  * Returns null if this is not such a page. `getExercises(id)` gives the exercise ids the page was
  * printed with, or throws a PageError if the page cannot be used here.
  */
-export async function readCircles(image, getExercises) {
+export async function readCircles(image, getExercises, onClean = () => {}) {
   let img;
   try { img = await load(image); } catch { return null; }
   const page = findPage(img);
@@ -303,10 +307,13 @@ export async function readCircles(image, getExercises) {
     if (page.markers < 2) return null;
     throw new PageError(page.markers < 4 ? `לא רואים את כל הדף. ${RETAKE}` : `הדף לא ברור בתמונה. יש ליישר אותו על משטח. ${RETAKE}`);
   }
+  const clean = await makeClean(image, page.map, img.width);
+  onClean(clean.jpeg);
   const exerciseIds = getExercises(page.id);
+  const flat = darkest(clean.data, { ...clean, channels: 3 });
 
   const g = geometry(exerciseIds.length, page.layout);
-  const lines = [...Object.values(g.header), ...g.rows].map((line) => darkness(img, page.map, line));
+  const lines = [...Object.values(g.header), ...g.rows].map((line) => darkness(flat, clean.map, line));
   // Most circles are empty, so the middle value is what "empty" looks like in this photo.
   const sorted = lines.flat().sort((a, b) => a - b);
   const empty = sorted[Math.floor(sorted.length / 2)];

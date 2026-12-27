@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import sharp from 'sharp';
-import { PageError, readCircles } from '../server/circles.js';
-import { cleanPage } from '../server/clean.js';
+import { PageError, cleanPage, readCircles } from '../server/circles.js';
 import { photo } from './photo.js';
 
 // Page code 7, 15 exercises. The older page has large circles; it is no longer printed but must still be read.

@@ -1,7 +1,6 @@
-// A clean picture of a photographed page, for people to look at: upright, straight, cropped to the paper,
-// with shadows removed. The marks are always read from the original photo, never from this picture.
+// A clean picture of a photographed page: upright, straight, cropped to the paper, with shadows removed.
+// The marks are read from this picture (see circles.js), and the admin sees the same one.
 import sharp from 'sharp';
-import { locatePage } from './circles.js';
 
 const SCALE = 2.4; // pixels per PDF point
 const TRIM = 10; // points cut from each side, so nothing from outside the paper shows
@@ -60,14 +59,15 @@ function removeShadow(page) {
   }
 }
 
-/** The clean page as a JPEG, or null if the four corner squares and the page code were not found. */
-export async function cleanPage(image) {
-  const page = await locatePage(image);
-  if (!page) return null;
-  const photo = await sharp(image).rotate().flatten({ background: '#fff' }).toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
-  if (photo.info.channels !== 3) return null;
-  const k = photo.info.width / page.width;
-  const flat = flatten(photo, (x, y) => page.map(x, y).map((p) => (p + 0.5) * k - 0.5));
-  removeShadow(flat);
-  return sharp(flat, { raw: { width: WIDTH, height: HEIGHT, channels: 3 } }).jpeg({ quality: 85 }).toBuffer();
+/**
+ * Flattens and cleans a photo. `map` takes page points to pixels of the photo when it is `width` pixels wide.
+ * Returns the picture as a JPEG, its RGB pixels, and where a page point is in it.
+ */
+export async function makeClean(image, map, width) {
+  const photo = await sharp(image).rotate().flatten({ background: '#fff' }).toColourspace('srgb').removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const k = photo.info.width / width;
+  const data = flatten(photo, (x, y) => map(x, y).map((p) => (p + 0.5) * k - 0.5));
+  removeShadow(data);
+  const jpeg = await sharp(data, { raw: { width: WIDTH, height: HEIGHT, channels: 3 } }).jpeg({ quality: 85 }).toBuffer();
+  return { jpeg, data, width: WIDTH, height: HEIGHT, map: (x, y) => [(x - TRIM) * SCALE, (y - TRIM) * SCALE] };
 }

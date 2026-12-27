@@ -1,4 +1,4 @@
-import { PageError, readCircles } from './circles.js';
+import { PageError, cleanPage, readCircles } from './circles.js';
 import { activeExercises, listOf, marksOf, printedPage } from './db.js';
 import { readerErrorText } from './reader.js';
 import { flightScore } from './scoring.js';
@@ -99,6 +99,8 @@ export function createSheets({ db, readPage, onChange }) {
     for (const [exerciseId, mark] of Object.entries(v.marks)) add.run(id, Number(exerciseId), mark);
   });
 
+  const saveClean = (id, jpeg) => db.prepare('INSERT OR REPLACE INTO sheet_pages VALUES (?, ?)').run(id, jpeg);
+
   async function read(id) {
     const sheet = getSheet(id);
     if (sheet?.status !== 'processing') return;
@@ -106,6 +108,7 @@ export function createSheets({ db, readPage, onChange }) {
     const before = context(getCompetition(sheet.competition_id));
     let page = null;
     let failure = null;
+    let clean = null;
     try {
       // Pages with circles are read here, for free. Only other pages go to the AI reader.
       let printed;
@@ -113,7 +116,7 @@ export function createSheets({ db, readPage, onChange }) {
         printed = printedPage(db, sheet.competition_id, pageId);
         if (printed.error) throw new PageError(printed.error);
         return printed.exerciseIds;
-      });
+      }, (jpeg) => { clean = jpeg; });
       page = circles ? fromCircles(circles, before, printed, sheet.created_at) : await readPage({ image: image.data, mime: image.mime, ...before, rounds: before.competition.rounds });
     } catch (err) {
       if (err instanceof PageError) failure = err.message;
@@ -123,7 +126,9 @@ export function createSheets({ db, readPage, onChange }) {
       }
     }
     // Things may have changed while the page was being read.
-    if (getSheet(id)?.status !== 'processing') return;
+    if (!getSheet(id)) return;
+    saveClean(id, clean);
+    if (getSheet(id).status !== 'processing') return;
     const now = context(getCompetition(sheet.competition_id));
     if (failure) {
       db.prepare("UPDATE sheets SET status = 'review', problems = ?, updated_at = datetime('now') WHERE id = ?").run(
@@ -225,6 +230,18 @@ export function createSheets({ db, readPage, onChange }) {
     },
 
     get: getSheet,
+
+    /** The clean picture made during the scan, or the photo itself if the page was not found in it. */
+    async page(id) {
+      const photo = db.prepare('SELECT data FROM sheet_images WHERE sheet_id = ?').pluck().get(id);
+      if (!photo) return null;
+      let made = db.prepare('SELECT data FROM sheet_pages WHERE sheet_id = ?').get(id);
+      if (!made && getSheet(id).status !== 'processing') { // scanned before clean pictures were kept: make it once
+        made = { data: await cleanPage(photo).catch(() => null) };
+        if (getSheet(id)) saveClean(id, made.data);
+      }
+      return made?.data ?? photo;
+    },
 
     view(sheet) {
       const { judges, competitors, exercises } = context(getCompetition(sheet.competition_id));

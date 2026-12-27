@@ -84,6 +84,11 @@ CREATE TABLE IF NOT EXISTS sheet_images (
   mime TEXT NOT NULL,
   data BLOB NOT NULL
 );
+-- The clean picture made while the page was read. Empty if the page was not found in the photo.
+CREATE TABLE IF NOT EXISTS sheet_pages (
+  sheet_id INTEGER PRIMARY KEY REFERENCES sheets(id) ON DELETE CASCADE,
+  data BLOB
+);
 -- Pages printed before ready_pages and blank_pages existed. Only read, never added to: which exercises were on it, in order, and the printed date
 -- ('' on blank pages from before they got codes of their own, see blank_pages).
 -- The id is printed on the page as a code, so pages printed before a change are still read correctly.

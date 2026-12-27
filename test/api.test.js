@@ -247,6 +247,15 @@ test('a page with circles is read without AI', async () => {
   const sheet = await send(answers);
   assert.deepEqual(sheet.problems, []);
   assert.deepEqual([sheet.status, sheet.competitor, sheet.judge, sheet.round, sheet.read.by], ['review', 'Dan', 'Ann', 3, 'circles']);
+  // The clean picture is made by the scan, not when the page is opened. Older scans get theirs once.
+  const kept = () => db.prepare('SELECT data FROM sheet_pages WHERE sheet_id = ?').pluck().get(sheet.id);
+  const clean = kept();
+  assert.ok(clean.length > 10000);
+  const shown = async () => (await call('admin', 'GET', `/api/admin/sheets/${sheet.id}/page`)).body;
+  assert.ok(clean.equals(await shown()));
+  db.prepare('DELETE FROM sheet_pages WHERE sheet_id = ?').run(sheet.id);
+  assert.ok(clean.equals(await shown()));
+  assert.ok(clean.equals(kept()));
   assert.equal(sheet.marks.find((m) => m.exerciseId === n.exercises[0].id).mark, 3);
   assert.equal(sheet.total, 130 * 7.5 - 2 * 4.5);
   assert.equal((await approve(sheet)).status, 200);
