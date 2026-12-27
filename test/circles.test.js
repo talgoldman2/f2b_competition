@@ -51,6 +51,11 @@ test('circles: weak marks are suggested, but always for the admin to check', asy
   assert.deepEqual([two.marks[3].mark, two.marks[3].unclear, two.marks[3].second], [6, true, 9]);
   assert.deepEqual([two.marks[5].mark, two.marks[5].unclear, two.marks[5].weakHalf], [8, true, 'left out']);
   assert.equal(two.marks.filter((m) => m.unclear).length, 2);
+  // Only those rows get a strip to highlight, across the whole table and one below the other.
+  assert.deepEqual(two.marks.flatMap((m, i) => (m.band ? [i] : [])), [3, 5]);
+  const [upper, lower] = [two.marks[3].band, two.marks[5].band].map((band) => band.map(([, y]) => y));
+  assert.ok(Math.max(...upper) < Math.min(...lower));
+  assert.ok(two.marks[3].band.some(([x]) => x < 0.09) && two.marks[3].band.some(([x]) => x > 0.91));
 });
 test('circles: ticks, lines and stains are never taken for a filled circle', async () => {
   const g = geometry(15);

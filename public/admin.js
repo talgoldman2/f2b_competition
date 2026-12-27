@@ -319,7 +319,7 @@ function sheetFields(s) {
   const date = h('input', { type: 'date', required: true, value: s.date ?? '' });
   const total = h('output');
   const inputs = s.marks.map((m) => h('input', { type: 'number', min: 0, max: 10, step: 'any', required: true, inputmode: 'decimal', value: m.mark ?? '',
-    'aria-label': `ציון: ${m.name}`, class: s.problems.some((p) => p.startsWith(`${m.name}:`)) ? 'flag' : null, oninput: () => sum() }));
+    'aria-label': `ציון: ${m.name}`, class: s.problems.some((p) => p.startsWith(`${m.name}:`)) ? (m.mark === null ? 'flag' : 'flag maybe') : null, oninput: () => sum() }));
   const sum = () => { total.textContent = s.marks.reduce((t, m, i) => t + Number(inputs[i].value) * m.k, 0).toFixed(1); };
   sum();
   const circles = s.read?.by === 'circles';
@@ -332,7 +332,7 @@ function sheetFields(s) {
       h('table', { class: 'marktable' },
         h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'תרגיל'), h('th', {}, 'K'), s.read && h('th', {}, circles ? 'נקרא' : 'AI'), h('th', {}, 'ציון'))),
         h('tbody', {}, s.marks.map((m, i) => h('tr', {}, h('td', {}, i + 1), h('td', {}, m.name), h('td', {}, m.k),
-          s.read && h('td', { class: m.read === null || m.unclear ? 'ai unsure' : 'ai' }, m.read ?? '–', m.unclear && ' ?'), h('td', {}, inputs[i]))))),
+          s.read && h('td', { class: m.read === null ? 'ai unsure' : m.unclear ? 'ai unsure maybe' : 'ai' }, m.read ?? '–', m.unclear && ' ?'), h('td', {}, inputs[i]))))),
       h('p', { class: 'total' }, total, h('small', {}, ' נקודות')),
     ],
     /** Sends the page. Returns false if the admin chose not to replace an earlier one. */
@@ -383,8 +383,19 @@ async function scanDetail(id) {
   const page = (turn) => `/api/admin/sheets/${s.id}/page${turn ? `?turn=${turn}` : ''}`;
   let turn = 0;
   const picture = h('img', { src: page(0), alt: 'דף השיפוט. נפתח בגודל מלא.' });
-  const full = h('a', { href: page(0), target: '_blank', class: 'photo' }, picture);
-  picture.onerror = () => { if (!picture.src.endsWith(original)) full.href = picture.src = original; };
+  // Highlights the rows that need a look: yellow is not certain, red could not be read. They turn with the picture.
+  const marker = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  marker.setAttribute('viewBox', '0 0 1 1');
+  marker.setAttribute('preserveAspectRatio', 'none');
+  marker.setAttribute('aria-hidden', 'true');
+  picture.onload = () => marker.replaceChildren(...s.bands.map(({ points, failed }) => {
+    const strip = document.createElementNS(marker.namespaceURI, 'polygon');
+    if (failed) strip.setAttribute('class', 'failed');
+    strip.setAttribute('points', points.map(([x, y]) => [[x, y], [1 - y, x], [1 - x, 1 - y], [y, 1 - x]][turn].join()).join(' '));
+    return strip;
+  }));
+  const full = h('a', { href: page(0), target: '_blank', class: 'photo' }, h('span', { class: 'marked' }, picture, marker));
+  picture.onerror = () => { marker.remove(); if (!picture.src.endsWith(original)) full.href = picture.src = original; };
   const rotate = () => { turn = (turn + 1) % 4; full.href = picture.src = page(turn); };
   frame('scans',
     h('div', { class: 'bar' }, h('a', { href: `#c/${comp.id}/scans`, class: 'back' }, 'חזרה לסריקות'),
@@ -392,6 +403,8 @@ async function scanDetail(id) {
     s.problems.length > 0 && h('ul', { class: 'card problems' }, s.problems.map((p) => h('li', {}, p))),
     h('div', { class: s.hasPhoto ? 'review' : null },
       s.hasPhoto && h('div', { class: 'paper' }, full,
+        s.bands.length > 0 && h('p', { class: 'marked-key' }, s.bands.some((b) => !b.failed) && h('span', {}, 'לא ודאי'),
+          s.bands.some((b) => b.failed) && h('span', { class: 'failed' }, 'לא נקרא')),
         h('div', { class: 'paper-tools' }, h('button', { type: 'button', onclick: rotate }, 'סיבוב'),
           h('a', { href: original, target: '_blank' }, 'התמונה המקורית שצולמה'))),
       s.status === 'processing' ? h('p', { class: 'card' }, 'הדף עדיין בקריאה.') :

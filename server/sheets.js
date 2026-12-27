@@ -31,6 +31,8 @@ export function fromCircles(c, now, { date: printedDate, notes, people }, scanne
     date: printedDate || new Date(day - day.getTimezoneOffset() * 60e3).toISOString().slice(0, 10),
     unclearFields: ['judge', 'competitor', 'round'].filter((f) => c[f].unclear),
     marks: c.marks,
+    bands: [['judge', judge.id], ['competitor', competitor.id], ['round', c.round.number]]
+      .flatMap(([f, value]) => (c.bands && (!value || c[f].unclear) ? [{ points: c.bands[f], failed: !value }] : [])),
   };
 }
 
@@ -255,6 +257,9 @@ export function createSheets({ db, readPage, onChange }) {
       const readMarks = new Map(read?.marks.map((m) => [m.exerciseId, m]));
       return {
         hasPhoto: !!db.prepare('SELECT 1 FROM sheet_images WHERE sheet_id = ?').get(sheet.id),
+        // Rows to highlight on the clean picture while the page waits for the admin. failed: nothing could be read there.
+        bands: sheet.status !== 'review' || !read ? [] : [...(read.bands ?? []), ...exercises.map((e) => readMarks.get(e.id))
+          .filter((m) => m?.band).map((m) => ({ points: m.band, failed: m.mark === null }))],
         read: read && { by: read.by ?? 'ai', judge: read.judgeWritten, competitor: read.competitorWritten, round: read.round, date: read.date, datePrinted: read.datePrinted },
         id: sheet.id, status: sheet.status, round: sheet.round, date: sheet.flight_date,
         judgeId: sheet.judge_id, judge: judges.find((j) => j.id === sheet.judge_id)?.name ?? null,

@@ -221,6 +221,13 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
 .icon { min-width: 44px; padding: .3rem; border-color: var(--line); }
 .photo { display: block; overflow: auto; background: #dfe6ee; border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
 .photo img { width: 100%; display: block; }
+.marked { display: block; position: relative; }
+.marked svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: multiply; }
+.marked polygon { fill: #ffdf70; stroke: #d98a00; stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.marked polygon.failed { fill: #ffb9b2; stroke: #c22a1f; }
+.marked-key { display: flex; gap: 1rem; margin: .4rem 0 0; font-size: .85rem; }
+.marked-key span::before { content: ""; display: inline-block; width: 1.5em; height: .8em; margin-inline-end: .4em; background: #ffdf70; border: 1px solid #d98a00; border-radius: 3px; vertical-align: -.05em; }
+.marked-key .failed::before { background: #ffb9b2; border-color: #c22a1f; }
 .paper-tools { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: .4rem; }
 /* Phones: the photo stays in view above the marks. Wider screens: photo and marks side by side. */
 @media (max-width: 639px) {
@@ -269,6 +276,8 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
 .marktable td:last-child { width: 5.4rem; }
 .marktable .ai { width: 3.4rem; font-weight: 700; white-space: nowrap; }
 .marktable .unsure { color: var(--bad); }
+.marktable .maybe { color: #7a4b00; }
+.marktable input.maybe { color: inherit; background: #fff3cc; border-color: #d98a00; }
 .marktable input { text-align: center; font-weight: 700; padding-inline: .3rem; }
 .marktable .flag { border: 2px solid var(--bad); background: var(--bad-bg); }
 .badge.waiting { background: #fff0d6; color: #7a4b00; }

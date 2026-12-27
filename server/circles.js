@@ -274,17 +274,27 @@ const mean = (list, at) => list.reduce((sum, i) => sum + at[i], 0) / list.length
  * What was added by hand in each circle of a row. The circles of a row are printed alike and most are empty, so the
  * usual look of the row is taken away from each; the printed ring, blur and paper colour go with it.
  * level: how dark, 0 to 1. cover: how much of the circle has ink on it. around: how dark it is just outside.
+ * `band` gives the outline of a strip of the page here, for showing it to the admin.
  */
 function inkIn(img, map, { x: xs, y, r, small }) {
   const left = tickOffset(img, map, TICK.x[0], y), right = tickOffset(img, map, TICK.x[1], y);
   const a = left ?? right ?? [0, 0], b = right ?? left ?? [0, 0];
-  // The photo at a page point that belongs to the circle at x.
-  const at = (x, px, py) => {
+  /** Where a page point that belongs to the circle at x is in the photo. */
+  const place = (x, px, py) => {
     const [u, v] = map(px, py);
     const t = across(x);
-    return pixel(img, [u + a[0] + (b[0] - a[0]) * t, v + a[1] + (b[1] - a[1]) * t]);
+    return [u + a[0] + (b[0] - a[0]) * t, v + a[1] + (b[1] - a[1]) * t];
+  };
+  const at = (x, px, py) => {
+    return pixel(img, place(x, px, py));
   };
   const down = small ? followRow(at, xs, y, r) : () => 0;
+  /** The strip from x0 to x1 and from y0 to y1 as the paper really lies: points around it, in parts of the picture. */
+  const band = (x0, x1, y0, y1) => {
+    const edge = row(x0, (x1 - x0) / 6, 7).map((x) => [x, down(x)]);
+    return [...edge.map(([x, d]) => place(x, x, y0 + d)), ...edge.reverse().map(([x, d]) => place(x, x, y1 + d))]
+      .map(([u, v]) => [u / img.width, v / img.height].map((n) => Math.round(n * 1e4) / 1e4));
+  };
   const seen = xs.map((x) => {
     const [cx, cy] = settle(at, x, y + down(x), r);
     const values = SPOTS.map(([dx, dy]) => at(x, cx + dx * r, cy + dy * r));
@@ -292,7 +302,7 @@ function inkIn(img, map, { x: xs, y, r, small }) {
     return values.map((v) => Math.max(0, 1 - v / paper));
   });
   const usual = SPOTS.map((_, i) => seen.map((s) => s[i]).sort((p, q) => p - q)[Math.floor(xs.length / 2)]);
-  return seen.map((s) => {
+  const circles = seen.map((s) => {
     const ink = s.map((v, i) => v - usual[i]);
     const place = INSIDE.reduce((best, list) => (mean(list, ink) > mean(best, ink) + 0.01 ? list : best), INSIDE[4]);
     const level = mean(place, ink);
@@ -300,6 +310,7 @@ function inkIn(img, map, { x: xs, y, r, small }) {
     const found = { level, cover: place.filter((i) => ink[i] > enough).length / place.length, around: mean(OUTSIDE, ink) };
     return { ...found, kind: judgeInk(found, small) };
   });
+  return { circles, band };
 }
 
 // Limits, from the test photos: quick and careless filling is at least 0.28 dark and covers 0.7 of a small circle; empty
@@ -353,18 +364,21 @@ export async function readCircles(image, getExercises, onClean = () => {}) {
 
   const g = geometry(exerciseIds.length, page.layout);
   const [tens, ones, judge, round, ...rows] = [...Object.values(g.header), ...g.rows].map((line) => inkIn(flat, clean.map, line));
-  const t = choose(tens), o = choose(ones), j = choose(judge), r = choose(round);
-  const marks = rows.map((row, i) => {
+  const t = choose(tens.circles), o = choose(ones.circles), j = choose(judge.circles), r = choose(round.circles);
+  const marks = rows.map(({ circles: row, band }, i) => {
+    const top = g.top + i * g.rowHeight;
     const whole = choose(row.slice(0, 11));
     const half = row[11];
     const weakHalf = half.kind === 'weak';
     // A weak half counts only if it was filled about as firmly as the mark itself.
     const plusHalf = half.kind === 'full' || (weakHalf && whole.index !== null && half.level >= row[whole.index].level / 2);
+    const unsure = whole.index === null || whole.unclear || weakHalf;
     return {
       exerciseId: exerciseIds[i],
       mark: whole.index === null ? null : whole.index + (plusHalf ? 0.5 : 0),
       unclear: !!whole.unclear || weakHalf,
       several: !!whole.several,
+      ...(unsure && { band: band(56, 539, top, top + g.rowHeight) }),
       ...(whole.second !== undefined && { second: whole.second }),
       ...(weakHalf && { weakHalf: plusHalf ? 'counted' : 'left out' }),
     };
@@ -373,6 +387,8 @@ export async function readCircles(image, getExercises, onClean = () => {}) {
     competitor: { number: t.several || o.index === null ? null : (t.index ?? 0) * 10 + o.index, unclear: !!(t.unclear || o.unclear) },
     judge: { number: j.index === null ? null : j.index + 1, unclear: !!j.unclear },
     round: { number: r.index === null ? null : r.index + 1, unclear: !!r.unclear },
+    // The parts of the page these three are read from.
+    bands: { competitor: tens.band(300, 545, 112, 155), judge: judge.band(50, 298, 112, 133), round: round.band(50, 298, 134, 155) },
     marks,
   };
 }
