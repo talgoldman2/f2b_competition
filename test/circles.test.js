@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import sharp from 'sharp';
-import { PageError, cleanPage, readCircles } from '../server/circles.js';
+import { PageError, cleanPage, geometry, readCircles } from '../server/circles.js';
 import { photo } from './photo.js';
 
 // Page code 7, 15 exercises. The older page has large circles; it is no longer printed but must still be read.
@@ -51,6 +51,19 @@ test('circles: weak marks are suggested, but always for the admin to check', asy
   assert.deepEqual([two.marks[3].mark, two.marks[3].unclear, two.marks[3].second], [6, true, 9]);
   assert.deepEqual([two.marks[5].mark, two.marks[5].unclear, two.marks[5].weakHalf], [8, true, 'left out']);
   assert.equal(two.marks.filter((m) => m.unclear).length, 2);
+});
+test('circles: ticks, lines and stains are never taken for a filled circle', async () => {
+  const g = geometry(15);
+  const at = (row, i) => [g.rows[row].x[i], g.rows[row].y];
+  const [tx, ty] = at(0, 7), [lx, ly] = at(1, 4), [sx, sy] = at(2, 5), [cx, cy] = at(3, 6);
+  const drawing = `<g fill="none" stroke="#1b2f8a" stroke-width="1.1"><path d="M${tx - 4},${ty}l3,3l6,-8"/><path d="M${lx - 4},${ly + 4}l8,-8"/></g>
+    <radialGradient id="stain"><stop offset="0" stop-color="#555" stop-opacity=".35"/><stop offset="1" stop-color="#555" stop-opacity="0"/></radialGradient>
+    <ellipse cx="${sx}" cy="${sy}" rx="20" ry="13" fill="url(#stain)"/><ellipse cx="${cx + 40}" cy="${cy}" rx="20" ry="13" fill="url(#stain)"/>`;
+  const r = await read(await photo(PAGE, { ...answers, marks: marks.map((m, i) => (i < 3 ? null : m)) }, { drawing, shadow: 0.5, tilt: 0.08 }));
+  assert.deepEqual([r.marks[0].mark, r.marks[0].unclear], [7, true]);
+  assert.deepEqual([r.marks[1].mark, r.marks[1].unclear], [4, true]);
+  assert.equal(r.marks[2].mark, null);
+  assert.deepEqual(r.marks.slice(3).map((m) => [m.mark, m.unclear]), marks.slice(3).map((m) => [m, false]));
 });
 test('circles: cut-off, unknown and other pages', async () => {
   const good = await photo(PAGE, answers);

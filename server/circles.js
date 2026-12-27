@@ -246,8 +246,23 @@ function followRow(at, xs, y, r) {
 }
 const across = (x) => (x - TICK.x[0]) / (TICK.x[1] - TICK.x[0]);
 
-/** Darkness from 0 (paper) to 1 (black) inside each circle of a row. */
-function darkness(img, map, { x: xs, y, r, small }) {
+// The area sampled around each circle, in parts of its radius.
+const REACH = 2.1, STEP = 0.15;
+const SPOTS = [];
+for (let dy = -REACH; dy <= REACH + 0.01; dy += STEP) for (let dx = -REACH; dx <= REACH + 0.01; dx += STEP) SPOTS.push([dx, dy]);
+const within = (cx, cy, radius) => SPOTS.flatMap(([dx, dy], i) => (Math.hypot(dx - cx, dy - cy) < radius ? [i] : []));
+// The hand does not hit the middle exactly, so the best of a few places is used.
+const INSIDE = [-0.3, 0, 0.3].flatMap((cy) => [-0.3, 0, 0.3].map((cx) => within(cx, cy, 0.74)));
+// Just outside, at the sides and below: a filled circle stops here, a stain goes on. The number is above.
+const OUTSIDE = SPOTS.flatMap(([dx, dy], i) => { const d = Math.hypot(dx, dy); return d > 1.45 && d < 2 && dy > -0.2 ? [i] : []; });
+const mean = (list, at) => list.reduce((sum, i) => sum + at[i], 0) / list.length;
+
+/**
+ * What was added by hand in each circle of a row. The circles of a row are printed alike and most are empty, so the
+ * usual look of the row is taken away from each; the printed ring, blur and paper colour go with it.
+ * level: how dark, 0 to 1. cover: how much of the circle has ink on it. around: how dark it is just outside.
+ */
+function inkIn(img, map, { x: xs, y, r, small }) {
   const left = tickOffset(img, map, TICK.x[0], y), right = tickOffset(img, map, TICK.x[1], y);
   const a = left ?? right ?? [0, 0], b = right ?? left ?? [0, 0];
   // The photo at a page point that belongs to the circle at x.
@@ -257,35 +272,42 @@ function darkness(img, map, { x: xs, y, r, small }) {
     return pixel(img, [u + a[0] + (b[0] - a[0]) * t, v + a[1] + (b[1] - a[1]) * t]);
   };
   const down = small ? followRow(at, xs, y, r) : () => 0;
-  return xs.map((x) => {
+  const seen = xs.map((x) => {
     const cy = y + down(x);
-    const near = [];
-    let sum = 0, n = 0;
-    for (let dy = -2.1; dy <= 2.1; dy += 0.15) for (let dx = -2.1; dx <= 2.1; dx += 0.15) {
-      const v = at(x, x + dx * r, cy + dy * r);
-      near.push(v);
-      if (Math.hypot(dx, dy) < 0.74) { sum += v; n++; }
-    }
-    near.sort((p, q) => p - q);
-    const paper = Math.max(near[Math.floor(near.length * 0.9)], 1);
-    return Math.max(0, 1 - sum / n / paper);
+    const values = SPOTS.map(([dx, dy]) => at(x, x + dx * r, cy + dy * r));
+    const paper = Math.max([...values].sort((p, q) => p - q)[Math.floor(values.length * 0.9)], 1);
+    return values.map((v) => Math.max(0, 1 - v / paper));
+  });
+  const usual = SPOTS.map((_, i) => seen.map((s) => s[i]).sort((p, q) => p - q)[Math.floor(xs.length / 2)]);
+  return seen.map((s) => {
+    const ink = s.map((v, i) => v - usual[i]);
+    const place = INSIDE.reduce((best, list) => (mean(list, ink) > mean(best, ink) + 0.01 ? list : best), INSIDE[4]);
+    const level = mean(place, ink);
+    const enough = Math.min(Math.max(level / 2, 0.04), 0.12);
+    const found = { level, cover: place.filter((i) => ink[i] > enough).length / place.length, around: mean(OUTSIDE, ink) };
+    return { ...found, kind: judgeInk(found, small) };
   });
 }
 
-// How much darker than the empty circles of its row a circle is. Empty ones stay below 0.03 in the test photos.
-const FILLED = 0.24; // certainly a mark
+// Limits, from the test photos: quick and careless filling is at least 0.28 dark and covers 0.7 of a small circle; empty
+// circles stay below 0.05. Ticks, crosses, dots and lines cover less, and stains and weak marks are lighter.
+const DARK = 0.24;
 const FAINT = 0.12; // next to a filled circle: worth a look, for example a mark that was rubbed out
-const TRACE = 0.05; // alone in its row: probably a weak mark. Always shown to the admin as unclear.
+const TRACE = 0.05;
+/** 'full': certainly a filled circle. 'weak': something is there, for the admin to check. null: nothing, or only a stain. */
+function judgeInk({ level, cover, around }, small) {
+  if (level >= DARK) return cover >= (small ? 0.7 : 0.5) && around < level / 2 ? 'full' : 'weak';
+  return level >= TRACE && cover >= 0.28 && around < level * 0.15 ? 'weak' : null;
+}
 /** Which one circle of a row is filled. `second`: another circle that has something in it. */
-function choose(levels) {
-  const [top, next] = levels.map((_, i) => i).sort((a, b) => levels[b] - levels[a]);
-  const high = levels[top], low = levels[next];
-  if (high < TRACE) return { index: null };
-  if (low >= FILLED) return { index: null, several: true };
-  if (high >= FILLED) return low >= FAINT ? { index: top, unclear: true, second: next } : { index: top };
-  if (low < TRACE) return { index: top, unclear: true };
+function choose(row) {
+  const [top, next] = row.map((c, i) => ({ ...c, i })).filter((c) => c.kind).sort((a, b) => b.level - a.level);
+  if (!top) return { index: null };
+  if (next?.kind === 'full') return { index: null, several: true };
+  if (top.kind === 'full') return next?.level >= FAINT ? { index: top.i, unclear: true, second: next.i } : { index: top.i };
+  if (!next) return { index: top.i, unclear: true };
   // Two weak marks: only if one clearly stands out.
-  return low <= high / 2 ? { index: top, unclear: true, second: next } : { index: null, several: true };
+  return next.level <= top.level / 2 ? { index: top.i, unclear: true, second: next.i } : { index: null, several: true };
 }
 
 const RETAKE = 'יש לצלם שוב את כל הדף, כולל ארבעת הריבועים בפינות.';
@@ -317,19 +339,14 @@ export async function readCircles(image, getExercises, onClean = () => {}) {
   const flat = darkest(clean.data, { ...clean, channels: 3 });
 
   const g = geometry(exerciseIds.length, page.layout);
-  const [tens, ones, judge, round, ...rows] = [...Object.values(g.header), ...g.rows].map((line) => {
-    const levels = darkness(flat, clean.map, line);
-    // Most circles are empty, so the middle one is what "empty" looks like in this row.
-    const empty = [...levels].sort((a, b) => a - b)[Math.floor(levels.length / 2)];
-    return levels.map((l) => l - empty);
-  });
+  const [tens, ones, judge, round, ...rows] = [...Object.values(g.header), ...g.rows].map((line) => inkIn(flat, clean.map, line));
   const t = choose(tens), o = choose(ones), j = choose(judge), r = choose(round);
-  const marks = rows.map((levels, i) => {
-    const whole = choose(levels.slice(0, 11));
-    const half = levels[11];
-    const weakHalf = half >= TRACE && half < FILLED;
+  const marks = rows.map((row, i) => {
+    const whole = choose(row.slice(0, 11));
+    const half = row[11];
+    const weakHalf = half.kind === 'weak';
     // A weak half counts only if it was filled about as firmly as the mark itself.
-    const plusHalf = half >= FILLED || (weakHalf && whole.index !== null && half >= levels[whole.index] / 2);
+    const plusHalf = half.kind === 'full' || (weakHalf && whole.index !== null && half.level >= row[whole.index].level / 2);
     return {
       exerciseId: exerciseIds[i],
       mark: whole.index === null ? null : whole.index + (plusHalf ? 0.5 : 0),
