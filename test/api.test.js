@@ -1,3 +1,4 @@
+import { crc32 } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -252,6 +253,18 @@ test('a page with circles is read without AI', async () => {
   const gap = await send(answers);
   answers.marks[1] = 7.5;
   assert.deepEqual(gap.bands.map((b) => b.failed), [true]);
+  // Export: clean pages as a PDF, the photos as they were taken as a ZIP.
+  const scans = (file, ids) => call('admin', 'GET', `/api/admin/competitions/${n.id}/${file}${ids ? `?ids=${ids}` : ''}`);
+  const book = await scans('scans.pdf', [gap.id, sheet.id]);
+  assert.equal(book.body.toString('latin1').match(/\/Type \/Page\b/g).length, 2);
+  const zip = (await scans('photos.zip', [sheet.id])).body;
+  const photoOf = (await call('admin', 'GET', `/api/admin/sheets/${sheet.id}/image`)).body;
+  assert.ok(zip.includes(photoOf) && zip.includes('Ann - סבב 3 - Dan'));
+  assert.equal(zip.readUInt32LE(14), crc32(photoOf));
+  assert.equal(zip.readUInt16LE(zip.length - 12), 1);
+  assert.equal((await scans('photos.zip')).body.readUInt16LE((await scans('photos.zip')).body.length - 12), 3);
+  assert.equal((await call('admin', 'GET', `/api/admin/competitions/${c.id}/photos.zip?ids=${sheet.id}`)).status, 404); // not from another competition
+  assert.equal((await call('judge', 'GET', `/api/admin/competitions/${n.id}/photos.zip`)).status, 401);
   // The clean picture is made by the scan, not when the page is opened. Older scans get theirs once.
   const kept = () => db.prepare('SELECT data FROM sheet_pages WHERE sheet_id = ?').pluck().get(sheet.id);
   const clean = kept();

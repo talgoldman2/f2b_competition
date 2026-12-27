@@ -300,3 +300,18 @@ export function resultsPdf(out, { competition: c, judges, maxScore, rows }) {
     L, y - 14, W, { size: 9 });
   doc.end();
 }
+
+/** One A4 page per picture. pictures: an async iterable of { title, jpeg }. The titles become the list of contents. */
+export async function picturesPdf(out, title, pictures) {
+  const doc = newDoc(out, title);
+  let first = true;
+  for await (const { title: name, jpeg } of pictures) {
+    if (out.destroyed) return;
+    if (!first) doc.addPage();
+    first = false;
+    // A clean page has 10 points cut from each side (see clean.js), so this prints it in its real size.
+    doc.image(jpeg, 10, 10, { fit: [doc.page.width - 20, doc.page.height - 20], align: 'center', valign: 'center' });
+    doc.outline.addItem(name);
+  }
+  doc.end();
+}

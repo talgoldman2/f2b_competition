@@ -173,7 +173,7 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
 .comps .muted { flex: 1 1 auto; }
 /* One bar with three menus. The whole part opens its menu; one that is in use turns blue. */
 .filters { background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
-.filters .menus { display: grid; grid-template-columns: 1.5fr 1fr 1.5fr; }
+.filters .menus { display: grid; grid-template-columns: 1.5fr 1fr 1.5fr 1.3fr; }
 .filters label { position: relative; min-width: 0; cursor: pointer; transition: background .15s; }
 .filters label + label { border-inline-start: 1px solid var(--line); }
 .filters label:hover { background: #f5f8fb; }
@@ -187,6 +187,16 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
 .filter-summary:empty { display: none; }
 .filter-summary b { color: var(--ink); }
 .filter-summary .link { padding-inline: 0; color: var(--sky); }
+.pickable { display: flex; align-items: stretch; }
+.pickable .card { flex: 1; min-width: 0; }
+.pick { flex: none; display: grid; place-items: center; width: 44px; margin-inline-start: -.6rem; cursor: pointer; }
+span.pick { cursor: auto; }
+.pick input, .pick-all input { width: 22px; height: 22px; min-height: 0; margin: 0; accent-color: var(--sky); cursor: pointer; }
+.export { position: sticky; bottom: .5rem; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.2rem; padding: .7rem 1rem; box-shadow: 0 2px 16px #0f274233; }
+.export[hidden] { display: none; }
+.export .pick-all { display: flex; align-items: center; gap: .6rem; min-height: 44px; font-weight: 600; cursor: pointer; }
+.export p { flex: 1 1 auto; margin: 0; }
+.export .actions { margin: 0; }
 .points { font-weight: 700; font-variant-numeric: tabular-nums; }
 .badge { font-size: .82rem; font-weight: 700; padding: .15rem .6rem; border-radius: 99px; background: var(--bad-bg); color: var(--bad); }
 .badge.accepted { background: var(--good-bg); color: var(--good); }
@@ -291,6 +301,11 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
   .exercises li > input { flex-basis: calc(100% - 3rem); }
   .exercises .k { margin-inline: 1.7rem auto; }
   .tabs { gap: 0; }
+  .filters .menus { grid-template-columns: 1fr 1fr; }
+  .filters label:nth-child(3) { border-inline-start: 0; }
+  .filters label:nth-child(n + 3) { border-top: 1px solid var(--line); }
+  .export .actions { width: 100%; }
+  .export .actions .button { flex: 1; padding-inline: .3rem; text-align: center; font-size: .92rem; }
   .filters label span { inset-inline-start: .75rem; }
   .filters select { padding-inline: .75rem 1.5rem; background-position: left .6rem center; }
   .tabs a { padding-inline: .55rem; font-size: .95rem; }

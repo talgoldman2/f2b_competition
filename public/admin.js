@@ -212,7 +212,7 @@ function print() {
       h('div', { class: 'actions' }, open('score-sheet', 'דף לכתב יד')))));
 }
 
-const STATUS = { processing: 'בקריאה', accepted: 'אושר', review: 'ממתין לאישור', discarded: 'הוסר' };
+const STATUS = { fix: 'דורש תיקון', processing: 'בקריאה', accepted: 'אושר', review: 'ממתין לאישור', discarded: 'הוסר' };
 const ORDER = { review: 0, processing: 1, accepted: 2, discarded: 3 };
 let missingOpen = false; // the list is redrawn every few seconds and must stay open
 const missingPages = () => comp.incomplete.length > 0 && h('details', { class: 'card missing', open: missingOpen, ontoggle: (e) => { missingOpen = e.target.open; } },
@@ -220,9 +220,10 @@ const missingPages = () => comp.incomplete.length > 0 && h('details', { class: '
   h('ul', { class: 'rows' }, comp.incomplete.map((f) => h('li', {}, h('b', { class: 'number' }, f.round), h('span', {}, h('strong', {}, h('bdi', {}, f.competitor)),
     h('small', { class: 'muted' }, 'חסר דף מאושר: ', joined(...f.missing)))))),
   h('p', { class: 'muted note' }, 'המספר הוא הסבב. הציון שלו יתפרסם אחרי אישור כל הדפים.'));
-const NO_FILTER = { competitorId: '', round: '', judgeId: '' };
+const NO_FILTER = { competitorId: '', round: '', judgeId: '', state: '' };
 let filter = { ...NO_FILTER }; // kept while a page is opened and closed again
-let filterFor = null; // the competition the filter belongs to
+const chosen = new Set(); // ids of the pages ticked for export
+let filterFor = null; // the competition the filter and the ticks belong to
 let scansView = null; // what is on screen. New pages only change the list, so an open menu stays open.
 const filtered = (sheets) => sheets.filter((s) => Object.entries(filter).every(([key, v]) => !v || (v === 'none' ? !s[key] : String(s[key]) === v)));
 
@@ -230,14 +231,15 @@ async function scans() {
   const sheets = await api('GET', url('/sheets'));
   // Waiting pages first, the oldest on top. Everything else, the newest on top.
   sheets.sort((a, b) => ORDER[a.status] - ORDER[b.status] || (a.status === 'review' ? a.id - b.id : b.id - a.id));
-  if (filterFor !== comp.id) { filter = { ...NO_FILTER }; filterFor = comp.id; }
+  if (filterFor !== comp.id) { filter = { ...NO_FILTER }; chosen.clear(); filterFor = comp.id; }
+  sheets.forEach((s) => { s.state = s.status === 'review' && s.problems.length > 0 ? 'fix' : s.status; });
   const menus = JSON.stringify([comp.id, comp.name, comp.date, comp.rounds, comp.judges, comp.competitors]);
   if (!scansView?.box.isConnected || scansView.menus !== menus) {
     const box = h('div', { class: 'scans' });
-    const menu = (key, label, list) => {
+    const menu = (key, label, list, unknown = true) => {
       const options = list.map((x) => h('option', { value: x.id }, x.name));
       const el = h('select', { onchange: () => { filter[key] = el.value; drawScans(); } },
-        h('option', { value: '' }, 'הכול'), options, h('option', { value: 'none' }, 'לא זוהה'));
+        h('option', { value: '' }, 'הכול'), options, unknown && h('option', { value: 'none' }, 'לא זוהה'));
       el.value = filter[key];
       if (el.selectedIndex < 0) el.value = filter[key] = ''; // removed from the competition since
       return h('label', {}, h('span', {}, label), el);
@@ -245,13 +247,15 @@ async function scans() {
     const menusRow = [
       menu('competitorId', 'מתחרה', comp.competitors),
       menu('round', 'סבב', Array.from({ length: comp.rounds }, (_, i) => ({ id: i + 1, name: String(i + 1) }))),
-      menu('judgeId', 'שופט', comp.judges)];
+      menu('judgeId', 'שופט', comp.judges),
+      menu('state', 'סטטוס', ['review', 'fix', 'accepted', 'discarded', 'processing'].map((id) => ({ id, name: STATUS[id] })), false)];
     const summary = h('div', { class: 'filter-summary' });
-    scansView = { box, menus, summary, selects: menusRow.map((m) => m.lastChild) };
+    const exporter = h('section', { class: 'card export', 'aria-label': 'ייצוא' });
+    scansView = { box, menus, summary, exporter, selects: menusRow.map((m) => m.lastChild) };
     frame('scans',
       h('div', { class: 'bar' }, h('p', { class: 'muted' }, 'ציון של סבב מתפרסם רק אחרי אישור הדפים של כל השופטים.'),
         h('a', { class: 'button primary', href: `#c/${comp.id}/manual` }, 'הזנה ידנית')),
-      h('div', { class: 'filters', role: 'group', 'aria-label': 'סינון הסריקות' }, h('div', { class: 'menus' }, menusRow), summary), box);
+      h('div', { class: 'filters', role: 'group', 'aria-label': 'סינון הסריקות' }, h('div', { class: 'menus' }, menusRow), summary), box, exporter);
   }
   document.querySelector('.tabs [aria-current]').textContent = scansLabel();
   scansView.sheets = sheets;
@@ -261,22 +265,38 @@ async function scans() {
 function drawScans() {
   const { box, sheets, selects, summary } = scansView;
   const some = filtered(sheets);
+  drawExport(some.filter((s) => s.hasPhoto));
   const active = Object.values(filter).some(Boolean);
   selects.forEach((el) => el.parentElement.classList.toggle('on', el.value !== ''));
   summary.replaceChildren(...(active ? [h('p', { role: 'status' }, h('b', {}, some.length), ` מתוך ${sheets.length} דפים`),
     h('button', { class: 'link', onclick: () => { filter = { ...NO_FILTER }; selects.forEach((el) => { el.value = ''; }); drawScans(); } }, 'ניקוי הסינון')] : []));
   box.replaceChildren(...[
     !active && missingPages(),
-    some.length ? h('ul', { class: 'comps' }, some.map((s) => h('li', {},
+    some.length ? h('ul', { class: 'comps' }, some.map((s) => h('li', { class: 'pickable' },
+      s.hasPhoto ? h('label', { class: 'pick' }, h('input', { type: 'checkbox', checked: chosen.has(s.id), 'aria-label': `בחירה לייצוא: ${s.competitor ?? 'מתחרה לא ידוע'}`,
+        onchange: (e) => { if (e.target.checked) chosen.add(s.id); else chosen.delete(s.id); drawExport(filtered(scansView.sheets).filter((x) => x.hasPhoto)); } })) : h('span', { class: 'pick' }),
       h('a', { class: `card sheet ${s.status}`, href: `#c/${comp.id}/scan/${s.id}` },
         h('strong', {}, h('bdi', {}, s.competitor ?? 'מתחרה לא ידוע')),
         h('span', { class: 'muted' }, joined(s.round && `סבב ${s.round}`, s.judge && `שופט: ${s.judge}`, !s.hasPhoto && 'הוזן ידנית',
           new Date(s.createdAt).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }))),
         s.status === 'accepted' && h('span', { class: 'points' }, s.total.toFixed(1)),
-        s.status === 'review' && s.problems.length > 0 ? h('span', { class: 'badge' }, 'דורש תיקון')
-          : h('span', { class: `badge ${s.status === 'review' ? 'waiting' : s.status}` }, STATUS[s.status])))))
+        h('span', { class: `badge ${s.state === 'review' ? 'waiting' : s.state}` }, STATUS[s.state])))))
       : h('p', { class: 'card empty' }, sheets.length ? 'אין דפים שמתאימים לסינון.' : 'אין עדיין דפים. הם יופיעו כאן ברגע ששופט יסרוק דף.'),
   ].filter(Boolean));
+}
+
+/** The bar under the list. Exports the ticked pages that are on screen, or everything on screen if none is ticked. */
+function drawExport(pages) {
+  const { exporter } = scansView;
+  exporter.hidden = !pages.length;
+  const picked = pages.filter((s) => chosen.has(s.id));
+  const list = picked.length ? picked : pages;
+  const all = picked.length === pages.length;
+  const link = (file, label) => h('a', { class: 'button', target: '_blank', href: `/api${url(`/${file}?ids=${list.map((s) => s.id)}`)}` }, label);
+  exporter.replaceChildren(
+    h('label', { class: 'pick-all' }, h('input', { type: 'checkbox', checked: all, onchange: () => { pages.forEach((s) => (all ? chosen.delete(s.id) : chosen.add(s.id))); drawScans(); } }), 'בחירת הכול'),
+    h('p', { class: 'muted', role: 'status' }, picked.length ? `נבחרו ${picked.length} מתוך ${pages.length}` : pages.length === 1 ? 'תיוצא הסריקה המוצגת. אפשר לסמן ברשימה.' : `ייוצאו כל ${pages.length} הסריקות המוצגות. אפשר לסמן רק חלק.`),
+    h('div', { class: 'actions' }, link('scans.pdf', 'ייצוא סריקות (PDF)'), link('photos.zip', 'ייצוא צילומים (ZIP)')));
 }
 
 let shown = ''; // what the results tab shows now, so it is drawn again only after a change
