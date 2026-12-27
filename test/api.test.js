@@ -203,6 +203,11 @@ test('typed results can be exported, and the judging export goes by competitor, 
   const text = (await call('admin', 'GET', `${url}/judging.pdf`)).body.toString('latin1');
   const titles = [...text.matchAll(/\/Title \(\xfe\xff((?:\\[^]|[^\\)])*)\)/g)].map((m) => Buffer.from(m[1].replace(/\\([^])/g, '$1'), 'latin1').swap16().toString('utf16le'));
   assert.deepEqual(titles.filter((t) => t.includes(' - ')), ['Dan - Ann - סבב 1', 'Dan - Ann - סבב 2', 'Dan - Ann - סבב 3', 'Dan - Bob - סבב 1', 'Eve - Ann - סבב 1']);
+  // A removed page is exported only if it is asked for.
+  const { id } = (await call('admin', 'GET', `${url}/sheets`)).body[0];
+  assert.ok((await call('admin', 'POST', `/api/admin/sheets/${id}/discard`)).status < 300);
+  assert.equal(await pages('scans.pdf'), 4);
+  assert.equal(await pages(`scans.pdf?ids=${id}`), 1);
   assert.equal((await call('admin', 'GET', `${url}/photos.zip`)).status, 404); // nothing was photographed
   assert.equal((await call('judge', 'GET', `${url}/judging.pdf`)).status, 401);
   assert.ok((await call('admin', 'DELETE', url)).status < 300);

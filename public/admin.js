@@ -225,7 +225,9 @@ let filter = { ...NO_FILTER }; // kept while a page is opened and closed again
 const chosen = new Set(); // ids of the pages ticked for export
 let filterFor = null; // the competition the filter and the ticks belong to
 let scansView = null; // what is on screen. New pages only change the list, so an open menu stays open.
-const filtered = (sheets) => sheets.filter((s) => Object.entries(filter).every(([key, v]) => !v || (v === 'none' ? !s[key] : String(s[key]) === v)));
+// Removed pages are out of the way. They are listed only when the status filter asks for them.
+const current = (sheets) => sheets.filter((s) => s.status !== 'discarded');
+const filtered = (sheets) => (filter.state === 'discarded' ? sheets : current(sheets)).filter((s) => Object.entries(filter).every(([key, v]) => !v || (v === 'none' ? !s[key] : String(s[key]) === v)));
 
 async function scans() {
   const sheets = await api('GET', url('/sheets'));
@@ -268,7 +270,7 @@ function drawScans() {
   drawExport(some);
   const active = Object.values(filter).some(Boolean);
   selects.forEach((el) => el.parentElement.classList.toggle('on', el.value !== ''));
-  summary.replaceChildren(...(active ? [h('p', { role: 'status' }, h('b', {}, some.length), ` מתוך ${sheets.length} דפים`),
+  summary.replaceChildren(...(active ? [h('p', { role: 'status' }, h('b', {}, some.length), ` מתוך ${(filter.state === 'discarded' ? sheets : current(sheets)).length} דפים`),
     h('button', { class: 'link', onclick: () => { filter = { ...NO_FILTER }; selects.forEach((el) => { el.value = ''; }); drawScans(); } }, 'ניקוי הסינון')] : []));
   box.replaceChildren(...[
     !active && missingPages(),
@@ -281,7 +283,7 @@ function drawScans() {
           new Date(s.createdAt).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }))),
         s.status === 'accepted' && h('span', { class: 'points' }, s.total.toFixed(1)),
         h('span', { class: `badge ${s.state === 'review' ? 'waiting' : s.state}` }, STATUS[s.state])))))
-      : h('p', { class: 'card empty' }, sheets.length ? 'אין דפים שמתאימים לסינון.' : 'אין עדיין דפים. הם יופיעו כאן ברגע ששופט יסרוק דף.'),
+      : h('p', { class: 'card empty' }, active ? 'אין דפים שמתאימים לסינון.' : 'אין עדיין דפים. הם יופיעו כאן ברגע ששופט יסרוק דף.'),
   ].filter(Boolean));
 }
 
@@ -293,7 +295,7 @@ function drawExport(pages) {
   const list = picked.length ? picked : pages;
   const all = picked.length === pages.length;
   const photos = list.filter((s) => s.hasPhoto);
-  const link = (file, label, some) => h('a', { class: 'button', target: '_blank', href: `/api${url(`/${file}`)}${list.length === scansView.sheets.length ? '' : `?ids=${some.map((s) => s.id)}`}` }, label);
+  const link = (file, label, some) => h('a', { class: 'button', target: '_blank', href: `/api${url(`/${file}`)}${filter.state !== 'discarded' && list.length === current(scansView.sheets).length ? '' : `?ids=${some.map((s) => s.id)}`}` }, label);
   exporter.replaceChildren(
     h('label', { class: 'pick-all' }, h('input', { type: 'checkbox', checked: all, onchange: () => { pages.forEach((s) => (all ? chosen.delete(s.id) : chosen.add(s.id))); drawScans(); } }), 'בחירת הכול'),
     h('p', { class: 'muted', role: 'status' }, picked.length ? `נבחרו ${picked.length} מתוך ${pages.length}` : pages.length === 1 ? 'ייוצא הדף המוצג.' : `ייוצאו כל ${pages.length} הדפים המוצגים. אפשר לסמן רק חלק.`,

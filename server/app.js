@@ -318,10 +318,10 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
   pdf('numbers', (res, cid) => numbersPdf(res, { competition: getCompetition(cid), judges: listOf(db, 'judges', cid), competitors: listOf(db, 'competitors', cid) }));
   pdf('results', (res, cid) => resultsPdf(res, results(db, cid, { perJudge: true })));
   admin.get(`${base}/:cid/results`, (req, res) => res.json(results(db, req.competition.id, { perJudge: true })));
-  // The chosen pages (`ids`), or all of them: clean in one PDF, or the photos as they were taken in a ZIP.
+  // The chosen pages (`ids`), or all that were not removed: clean in one PDF, or the photos as they were taken in a ZIP.
   const chosen = (req) => {
     const ids = typeof req.query.ids === 'string' && new Set(req.query.ids.split(',').map(Number));
-    return (s) => !ids || ids.has(s.id);
+    return (s) => (ids ? ids.has(s.id) : s.status !== 'discarded');
   };
   /** The pages that `wanted` accepts, sorted and named by `by`. */
   const pagesFor = (req, wanted, by = ['judge', 'round', 'competitor']) => {
