@@ -265,7 +265,7 @@ async function scans() {
 function drawScans() {
   const { box, sheets, selects, summary } = scansView;
   const some = filtered(sheets);
-  drawExport(some.filter((s) => s.hasPhoto));
+  drawExport(some);
   const active = Object.values(filter).some(Boolean);
   selects.forEach((el) => el.parentElement.classList.toggle('on', el.value !== ''));
   summary.replaceChildren(...(active ? [h('p', { role: 'status' }, h('b', {}, some.length), ` מתוך ${sheets.length} דפים`),
@@ -273,8 +273,8 @@ function drawScans() {
   box.replaceChildren(...[
     !active && missingPages(),
     some.length ? h('ul', { class: 'comps' }, some.map((s) => h('li', { class: 'pickable' },
-      s.hasPhoto ? h('label', { class: 'pick' }, h('input', { type: 'checkbox', checked: chosen.has(s.id), 'aria-label': `בחירה לייצוא: ${s.competitor ?? 'מתחרה לא ידוע'}`,
-        onchange: (e) => { if (e.target.checked) chosen.add(s.id); else chosen.delete(s.id); drawExport(filtered(scansView.sheets).filter((x) => x.hasPhoto)); } })) : h('span', { class: 'pick' }),
+      h('label', { class: 'pick' }, h('input', { type: 'checkbox', checked: chosen.has(s.id), 'aria-label': `בחירה לייצוא: ${s.competitor ?? 'מתחרה לא ידוע'}`,
+        onchange: (e) => { if (e.target.checked) chosen.add(s.id); else chosen.delete(s.id); drawExport(filtered(scansView.sheets)); } })),
       h('a', { class: `card sheet ${s.status}`, href: `#c/${comp.id}/scan/${s.id}` },
         h('strong', {}, h('bdi', {}, s.competitor ?? 'מתחרה לא ידוע')),
         h('span', { class: 'muted' }, joined(s.round && `סבב ${s.round}`, s.judge && `שופט: ${s.judge}`, !s.hasPhoto && 'הוזן ידנית',
@@ -292,11 +292,13 @@ function drawExport(pages) {
   const picked = pages.filter((s) => chosen.has(s.id));
   const list = picked.length ? picked : pages;
   const all = picked.length === pages.length;
-  const link = (file, label) => h('a', { class: 'button', target: '_blank', href: `/api${url(`/${file}?ids=${list.map((s) => s.id)}`)}` }, label);
+  const photos = list.filter((s) => s.hasPhoto);
+  const link = (file, label, some) => h('a', { class: 'button', target: '_blank', href: `/api${url(`/${file}`)}${list.length === scansView.sheets.length ? '' : `?ids=${some.map((s) => s.id)}`}` }, label);
   exporter.replaceChildren(
     h('label', { class: 'pick-all' }, h('input', { type: 'checkbox', checked: all, onchange: () => { pages.forEach((s) => (all ? chosen.delete(s.id) : chosen.add(s.id))); drawScans(); } }), 'בחירת הכול'),
-    h('p', { class: 'muted', role: 'status' }, picked.length ? `נבחרו ${picked.length} מתוך ${pages.length}` : pages.length === 1 ? 'תיוצא הסריקה המוצגת. אפשר לסמן ברשימה.' : `ייוצאו כל ${pages.length} הסריקות המוצגות. אפשר לסמן רק חלק.`),
-    h('div', { class: 'actions' }, link('scans.pdf', 'ייצוא סריקות (PDF)'), link('photos.zip', 'ייצוא צילומים (ZIP)')));
+    h('p', { class: 'muted', role: 'status' }, picked.length ? `נבחרו ${picked.length} מתוך ${pages.length}` : pages.length === 1 ? 'ייוצא הדף המוצג.' : `ייוצאו כל ${pages.length} הדפים המוצגים. אפשר לסמן רק חלק.`,
+      photos.length > 0 && photos.length < list.length && (photos.length === 1 ? ' ב-ZIP ייכלל רק הדף שצולם.' : ` ב-ZIP ייכללו רק ${photos.length} הדפים שצולמו.`)),
+    h('div', { class: 'actions' }, link('scans.pdf', 'ייצוא סריקות (PDF)', list), photos.length > 0 && link('photos.zip', 'ייצוא צילומים (ZIP)', photos)));
 }
 
 let shown = ''; // what the results tab shows now, so it is drawn again only after a change
@@ -314,7 +316,9 @@ async function resultsTab() {
   const byNumber = [...rows].sort((a, b) => a.number - b.number);
   frame('results', !rows.length || !judges.length ? h('p', { class: 'card empty' }, 'יש להוסיף קודם שופטים ומתחרים.') : h('div', { class: 'scores-page' },
     h('div', { class: 'bar' }, h('p', { class: 'muted' }, 'רק דפים מאושרים נספרים. הממוצע מופיע אחרי אישור הדפים של כל השופטים.'),
-      comp.exercises.length > 0 && h('a', { class: 'button primary', href: `/api${url('/results.pdf')}`, target: '_blank' }, 'ייצוא ל-PDF')),
+      comp.exercises.length > 0 && h('div', { class: 'actions' },
+        rows.some((p) => p.final !== null) && h('a', { class: 'button', href: `/api${url('/judging.pdf')}`, target: '_blank', title: 'הדפים המאושרים שנכנסו לחישוב התוצאה' }, 'ייצוא שיפוט'),
+        h('a', { class: 'button primary', href: `/api${url('/results.pdf')}`, target: '_blank' }, 'ייצוא תוצאות'))),
     nth.map((r) => table(`סבב ${r + 1}`, ['מתחרה', ...judges, 'ממוצע'], byNumber.map((p) => h('tr', {}, name(p),
       p.rounds[r].byJudge.map((s) => h('td', {}, s === null ? '–' : s.toFixed(1))), h('td', { class: 'sum' }, showScore(p.rounds[r].score)))))),
     table('סיכום', ['מקום', 'מתחרה', ...nth.map((r) => `סבב ${r + 1}`), c.status === 'finished' ? 'תוצאה סופית' : 'תוצאה'], rows.map((p) => h('tr', {}, h('td', {}, p.place ?? '–'), name(p),

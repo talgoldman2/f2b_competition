@@ -188,6 +188,21 @@ test('admin types results in without a photo', async () => {
   const row = (await call('public', 'GET', `/api/results/${c.id}`)).body.rows.find((r) => r.id === c.competitors[1].id);
   assert.deepEqual(row.rounds[1], { score: null, judges: 1 });
 });
+test('typed results can be exported, and the judging export has only the rounds that count', async () => {
+  const n = (await call('admin', 'POST', '/api/admin/competitions', { name: 'Typed', location: '', date: '2026-12-25', rounds: 3, judges: ['Ann'], competitors: ['Dan', 'Eve'] })).body;
+  const url = `/api/admin/competitions/${n.id}`;
+  const pages = async (file) => (await call('admin', 'GET', `${url}/${file}`)).body.toString('latin1').match(/\/Type \/Page\b/g).length;
+  assert.equal((await call('admin', 'GET', `${url}/judging.pdf`)).status, 404);
+  for (const [round, mark] of [[1, 5], [2, 8.5], [3, 7]]) {
+    const typed = { judgeId: n.judges[0].id, competitorId: n.competitors[0].id, round, date: '2026-12-25', marks: Object.fromEntries(n.exercises.map((e) => [e.id, mark])) };
+    assert.equal((await call('admin', 'POST', `${url}/sheets`, typed)).status, 201);
+  }
+  assert.equal(await pages('scans.pdf'), 3);
+  assert.equal(await pages('judging.pdf'), 2);
+  assert.equal((await call('admin', 'GET', `${url}/photos.zip`)).status, 404); // nothing was photographed
+  assert.equal((await call('judge', 'GET', `${url}/judging.pdf`)).status, 401);
+  assert.ok((await call('admin', 'DELETE', url)).status < 300);
+});
 test('a judge can report a waiting page but not undo an approval', async () => {
   nextRead = page(c, 1, 1, 3, 6);
   const sheet = await scan();

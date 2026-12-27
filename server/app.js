@@ -4,7 +4,7 @@ import express from 'express';
 import sharp from 'sharp';
 import { createAuth, createLimiter } from './auth.js';
 import { MAX_PEOPLE, activeExercises, addPerson, blankPageId, defaultExercises, getSecret, incompleteFlights, listOf, newPin, readyPageId, results, setDefaultExercises } from './db.js';
-import { circleSheetPdf, numbersPdf, picturesPdf, resultsPdf, scoreSheetPdf } from './pdf.js';
+import { circleSheetPdf, numbersPdf, pagesPdf, resultsPdf, scoreSheetPdf } from './pdf.js';
 import { createSheets, isDate } from './sheets.js';
 import { writeZip } from './zip.js';
 
@@ -318,37 +318,56 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
   pdf('numbers', (res, cid) => numbersPdf(res, { competition: getCompetition(cid), judges: listOf(db, 'judges', cid), competitors: listOf(db, 'competitors', cid) }));
   pdf('results', (res, cid) => resultsPdf(res, results(db, cid, { perJudge: true })));
   admin.get(`${base}/:cid/results`, (req, res) => res.json(results(db, req.competition.id, { perJudge: true })));
-  // The chosen scans (`ids`), or all of them: as clean pages in one PDF, or the photos as they were taken in a ZIP.
-  const chosenScans = (req) => {
+  // The chosen pages (`ids`), or all of them: clean in one PDF, or the photos as they were taken in a ZIP.
+  const chosen = (req) => {
     const ids = typeof req.query.ids === 'string' && new Set(req.query.ids.split(',').map(Number));
-    const list = sheets.list(req.competition.id).map(sheets.view).filter((s) => s.hasPhoto && (!ids || ids.has(s.id)));
-    if (!list.length) throw new HttpError(404, 'אין סריקות לייצוא.');
+    return (s) => !ids || ids.has(s.id);
+  };
+  /** The pages that `wanted` accepts, by judge, round and competitor. */
+  const pagesFor = (req, wanted) => {
+    const list = sheets.list(req.competition.id).map(sheets.view).filter(wanted);
+    if (!list.length) throw new HttpError(404, 'אין דפים לייצוא.');
     const place = (people, id) => people.findIndex((p) => p.id === id) + 1 || 1e6;
     const judges = listOf(db, 'judges', req.competition.id), competitors = listOf(db, 'competitors', req.competition.id);
     const order = (s) => [place(judges, s.judgeId), s.round ?? 1e6, place(competitors, s.competitorId), s.id];
     return list.map((s) => ({ s, key: order(s) }))
       .sort((a, b) => a.key.reduce((d, v, i) => d || v - b.key[i], 0))
-      .map(({ s }) => ({ id: s.id, date: new Date(s.createdAt), name: [s.judge ?? 'שופט לא ידוע', s.round ? `סבב ${s.round}` : 'סבב לא ידוע', s.competitor ?? 'מתחרה לא ידוע'].join(' - ') }));
+      .map(({ s }) => ({
+        typed: !s.hasPhoto && {
+          exercises: s.marks.map((m) => ({ id: m.exerciseId, name: m.name, k: m.k })),
+          marks: Object.fromEntries(s.marks.map((m) => [m.exerciseId, m.mark])),
+          total: s.total,
+          flight: { judge: judges.find((j) => j.id === s.judgeId), competitor: competitors.find((p) => p.id === s.competitorId), round: s.round, date: s.date },
+        },
+        id: s.id, date: new Date(s.createdAt), name: [s.judge ?? 'שופט לא ידוע', s.round ? `סבב ${s.round}` : 'סבב לא ידוע', s.competitor ?? 'מתחרה לא ידוע'].join(' - '),
+      }));
   };
-  const attach = (req, res, type, what, ending) => {
+  const attach = (req, res, type, what, latin, ending) => {
     const name = `${what} - ${req.competition.name} - ${req.competition.date}.${ending}`.replace(/[\\/:*?"<>|\p{Cc}]/gu, ' ');
-    res.set({ 'Content-Type': type, 'Content-Disposition': `${ending === 'pdf' ? 'inline' : 'attachment'}; filename="f2b-${what === 'סריקות' ? 'scans' : 'photos'}.${ending}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()]/g, escape)}` });
+    res.set({ 'Content-Type': type, 'Content-Disposition': `${ending === 'pdf' ? 'inline' : 'attachment'}; filename="f2b-${latin}.${ending}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()]/g, escape)}` });
   };
-  admin.get(`${base}/:cid/scans.pdf`, async (req, res) => {
-    const list = chosenScans(req);
-    attach(req, res, 'application/pdf', 'סריקות', 'pdf');
-    await picturesPdf(res, `סריקות: ${req.competition.name}`, (async function* () {
-      for (const { id, name } of list) {
+  const sendPages = async (req, res, list, what, latin) => {
+    attach(req, res, 'application/pdf', what, latin, 'pdf');
+    await pagesPdf(res, `${what}: ${req.competition.name}`, (async function* () {
+      for (const { id, name, typed } of list) {
+        if (typed) { yield { title: name, typed }; continue; }
         const picture = await sheets.page(id);
         try {
           if (picture) yield { title: name, jpeg: await sharp(picture).rotate().jpeg({ quality: 88 }).toBuffer() };
         } catch (err) { console.error(`Sheet ${id} is not in the PDF: ${err.message}`); }
       }
     })());
+  };
+  admin.get(`${base}/:cid/scans.pdf`, (req, res) => sendPages(req, res, pagesFor(req, chosen(req)), 'סריקות', 'scans'));
+  // The pages behind the final results: approved, and of a round that was used in the competitor's result.
+  admin.get(`${base}/:cid/judging.pdf`, (req, res) => {
+    const used = new Set(results(db, req.competition.id).rows.flatMap((p) => p.counted.filter((r) => p.rounds[r - 1].score !== null).map((r) => `${p.id}:${r}`)));
+    return sendPages(req, res, pagesFor(req, (s) => s.status === 'accepted' && used.has(`${s.competitorId}:${s.round}`)), 'שיפוט', 'judging');
   });
   admin.get(`${base}/:cid/photos.zip`, async (req, res) => {
-    const list = chosenScans(req);
-    attach(req, res, 'application/zip', 'צילומים', 'zip');
+    const wanted = chosen(req);
+    const list = pagesFor(req, (s) => s.hasPhoto && wanted(s));
+    attach(req, res, 'application/zip', 'צילומים', 'photos', 'zip');
     await writeZip(res, (function* () {
       for (const { id, name, date } of list) {
         const photo = db.prepare('SELECT mime, data FROM sheet_images WHERE sheet_id = ?').get(id);

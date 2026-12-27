@@ -128,26 +128,32 @@ export function circleSheetPdf(out, id, exercises, flights = [null]) {
   doc.end();
 }
 
-function drawCirclePage(doc, line, id, exercises, flight) {
+/**
+ * With `typed` { marks, total } this shows results that were typed in: the same page with the marks filled in.
+ * It has no corner marks and no code, so it can not be scanned as if a judge had filled it in.
+ */
+function drawCirclePage(doc, line, id, exercises, flight, typed) {
   const g = geometry(exercises.length);
   const square = (x, y, size, color) => doc.rect(x - size / 2, y - size / 2, size, size).fill(color);
-  for (const [x, y] of FINDER.at) {
+  if (typed) doc.lineWidth(1.2).strokeColor(INK).roundedRect(56, 24, 150, 26, 5).stroke();
+  if (typed) line('הוזן ידנית', 56, 28, 150, { font: 'bold', size: 15, align: 'center' });
+  if (!typed) for (const [x, y] of FINDER.at) {
     square(x, y, FINDER.module * 7, '#000');
     square(x, y, FINDER.module * 5, '#fff');
     square(x, y, FINDER.module * 3, '#000');
   }
-  codeBits(id).forEach((bit, i) => bit && doc.rect(CODE.x + i * CODE.cell, CODE.y, CODE.cell + 0.1, CODE.height).fill('#000'));
+  if (!typed) codeBits(id).forEach((bit, i) => bit && doc.rect(CODE.x + i * CODE.cell, CODE.y, CODE.cell + 0.1, CODE.height).fill('#000'));
   line('דף שיפוט F2B', 455, 27, 80, { font: 'bold', size: 12.5 });
   logo(doc, 432, 30.5, 19);
-  line(`דף ${id}`, 64, 30, 90, { size: 8, align: 'left', color: SOFT });
+  if (!typed) line(`דף ${id}`, 64, 30, 90, { size: 8, align: 'left', color: SOFT });
 
   // For people only. The app reads the circles below, not these.
-  box(doc, line, 'שם המתחרה', 364, 60, 175, 41, flight?.competitor.name);
-  box(doc, line, 'שם השופט', 218, 60, 140, 41, flight?.judge.name);
-  box(doc, line, 'תאריך', 124, 60, 88, 41, flight?.date.split('-').reverse().join('/'), 'center');
+  box(doc, line, 'שם המתחרה', 364, 60, 175, 41, flight?.competitor?.name);
+  box(doc, line, 'שם השופט', 218, 60, 140, 41, flight?.judge?.name);
+  box(doc, line, 'תאריך', 124, 60, 88, 41, flight?.date?.split('-').reverse().join('/'), 'center');
   box(doc, line, 'סבב', 56, 60, 62, 41, flight?.round, 'center');
 
-  const ticks = (y) => TICK.x.forEach((x) => square(x, y, TICK.size, '#000'));
+  const ticks = (y) => !typed && TICK.x.forEach((x) => square(x, y, TICK.size, '#000'));
   const circle = (x, y, r, label, small) => {
     doc.lineWidth(0.8).circle(x, y, r).fillAndStroke('#fff', '#555');
     if (small) return line(label, x - 9, y - r * 3.35, 18, { size: r * 2, align: 'center', color: INK }); // above, so the circle is quick to fill
@@ -155,7 +161,7 @@ function drawCirclePage(doc, line, id, exercises, flight) {
     line(label, x - r, y - size * 0.6, r * 2, { size, align: 'center', color: '#b8b8b8' }); // pale, so light pencil still stands out
   };
   const printed = flight && {
-    tens: Math.floor(flight.competitor.number / 10), ones: flight.competitor.number % 10, judge: flight.judge.number, round: flight.round,
+    tens: Math.floor(flight.competitor?.number / 10), ones: flight.competitor?.number % 10, judge: flight.judge?.number, round: flight.round,
   };
   const field = (name, label, first, labelX) => {
     const f = g.header[name];
@@ -183,13 +189,23 @@ function drawCirclePage(doc, line, id, exercises, flight) {
   head('ציון', 68, 210); head('חצי +', 288, 34); head('K', 322, 24); head('תרגיל', 350, 163, 'right'); head('#', 516, 20);
   exercises.forEach((e, i) => {
     const { x: xs, y, r } = rows[i];
-    xs.forEach((x, n) => circle(x, y, r, n === 11 ? '½' : String(n), true));
+    const mark = typed?.marks[e.id] ?? null;
+    xs.forEach((x, n) => {
+      circle(x, y, r, n === 11 ? '½' : String(n), true);
+      if (mark !== null && (n === 11 ? mark % 1 > 0 : n === Math.floor(mark))) doc.circle(x, y, r).fill('#000');
+    });
     ticks(y);
     const mid = top + (i + 0.5) * rowHeight;
     line(e.k, 322, mid - 6, 24, { font: 'bold', size: 10, align: 'center', color: INK });
     line(e.name, 350, mid - 7, 163, { size: 11.5 });
     line(i + 1, 516, mid - 5.5, 20, { size: 9, align: 'center', color: SOFT });
   });
+
+  if (typed) {
+    line(`סה"כ: ${typed.total.toFixed(1)} נקודות`, 56, 776, 483, { font: 'bold', size: 13 });
+    line('הדף נוצר מציונים שהוקלדו במערכת. אין לו צילום.', 56, 795, 483, { size: 9, color: SOFT });
+    return;
+  }
 
   // How to fill a circle, shown and explained.
   const sample = (x, label, draw) => {
@@ -301,16 +317,18 @@ export function resultsPdf(out, { competition: c, judges, maxScore, rows }) {
   doc.end();
 }
 
-/** One A4 page per picture. pictures: an async iterable of { title, jpeg }. The titles become the list of contents. */
-export async function picturesPdf(out, title, pictures) {
+/** One A4 page for each. pages: an async iterable of { title, jpeg }, or { title, typed } for results typed in by hand. The titles become the list of contents. */
+export async function pagesPdf(out, title, pages) {
   const doc = newDoc(out, title);
+  const line = writer(doc);
   let first = true;
-  for await (const { title: name, jpeg } of pictures) {
+  for await (const { title: name, jpeg, typed } of pages) {
     if (out.destroyed) return;
     if (!first) doc.addPage();
     first = false;
     // A clean page has 10 points cut from each side (see clean.js), so this prints it in its real size.
-    doc.image(jpeg, 10, 10, { fit: [doc.page.width - 20, doc.page.height - 20], align: 'center', valign: 'center' });
+    if (typed) drawCirclePage(doc, line, null, typed.exercises, typed.flight, typed);
+    else doc.image(jpeg, 10, 10, { fit: [doc.page.width - 20, doc.page.height - 20], align: 'center', valign: 'center' });
     doc.outline.addItem(name);
   }
   doc.end();
