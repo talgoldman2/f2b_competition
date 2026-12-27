@@ -221,9 +221,6 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
 .icon { min-width: 44px; padding: .3rem; border-color: var(--line); }
 .photo { display: block; overflow: auto; background: #dfe6ee; border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
 .photo img { width: 100%; display: block; }
-.sheet-picture { display: block; position: relative; }
-.unsure-spot { position: absolute; border: 2px solid #d3261c; border-radius: 99px; box-shadow: 0 0 0 1px #fffc; pointer-events: none; }
-.paper-tools small { color: #b3261e; }
 .paper-tools { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: .4rem; }
 /* Phones: the photo stays in view above the marks. Wider screens: photo and marks side by side. */
 @media (max-width: 639px) {

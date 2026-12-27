@@ -246,7 +246,7 @@ function followRow(at, xs, y, r) {
 }
 const across = (x) => (x - TICK.x[0]) / (TICK.x[1] - TICK.x[0]);
 
-/** For each circle of a row: how dark it is inside, from 0 (paper) to 1 (black), and where it is, as a pixel. */
+/** Darkness from 0 (paper) to 1 (black) inside each circle of a row. */
 function darkness(img, map, { x: xs, y, r, small }) {
   const left = tickOffset(img, map, TICK.x[0], y), right = tickOffset(img, map, TICK.x[1], y);
   const a = left ?? right ?? [0, 0], b = right ?? left ?? [0, 0];
@@ -268,9 +268,7 @@ function darkness(img, map, { x: xs, y, r, small }) {
     }
     near.sort((p, q) => p - q);
     const paper = Math.max(near[Math.floor(near.length * 0.9)], 1);
-    const [u, v] = map(x, cy);
-    const t = across(x);
-    return { level: Math.max(0, 1 - sum / n / paper), u: u + a[0] + (b[0] - a[0]) * t, v: v + a[1] + (b[1] - a[1]) * t };
+    return Math.max(0, 1 - sum / n / paper);
   });
 }
 
@@ -319,35 +317,20 @@ export async function readCircles(image, getExercises, onClean = () => {}) {
   const flat = darkest(clean.data, { ...clean, channels: 3 });
 
   const g = geometry(exerciseIds.length, page.layout);
-  const lines = [...Object.values(g.header), ...g.rows].map((line) => {
-    const circles = darkness(flat, clean.map, line);
+  const [tens, ones, judge, round, ...rows] = [...Object.values(g.header), ...g.rows].map((line) => {
+    const levels = darkness(flat, clean.map, line);
     // Most circles are empty, so the middle one is what "empty" looks like in this row.
-    const empty = circles.map((c) => c.level).sort((a, b) => a - b)[Math.floor(circles.length / 2)];
-    return { circles, r: line.r, levels: circles.map((c) => c.level - empty) };
+    const empty = [...levels].sort((a, b) => a - b)[Math.floor(levels.length / 2)];
+    return levels.map((l) => l - empty);
   });
-  const [tens, ones, judge, round, ...rows] = lines;
-  /** What to outline for the admin: the circles with something in them, or the whole row. In parts of the picture. */
-  const outline = ({ circles, r, levels }) => {
-    const box = (list) => {
-      const pad = r * (clean.map(1, 0)[0] - clean.map(0, 0)[0]) * 1.9;
-      const us = list.map((c) => c.u), vs = list.map((c) => c.v);
-      return [(Math.min(...us) - pad) / clean.width, (Math.min(...vs) - pad) / clean.height, (Math.max(...us) + pad) / clean.width, (Math.max(...vs) + pad) / clean.height]
-        .map((n) => Math.round(n * 1e4) / 1e4);
-    };
-    const seen = circles.filter((_, i) => levels[i] >= TRACE);
-    return seen.length ? seen.map((c) => box([c])) : [box(circles)];
-  };
-
-  const t = choose(tens.levels), o = choose(ones.levels), j = choose(judge.levels), r = choose(round.levels);
-  const unsure = [[tens, t.unclear || t.several], [ones, o.unclear || o.index === null], [judge, j.unclear || j.index === null], [round, r.unclear || r.index === null]]
-    .flatMap(([line, look]) => (look ? outline(line) : []));
-  const marks = rows.map((line, i) => {
-    const whole = choose(line.levels.slice(0, 11));
-    const half = line.levels[11];
+  const t = choose(tens), o = choose(ones), j = choose(judge), r = choose(round);
+  const marks = rows.map((levels, i) => {
+    const whole = choose(levels.slice(0, 11));
+    const half = levels[11];
     const weakHalf = half >= TRACE && half < FILLED;
     // A weak half counts only if it was filled about as firmly as the mark itself.
-    const plusHalf = half >= FILLED || (weakHalf && whole.index !== null && half >= line.levels[whole.index] / 2);
-    const mark = {
+    const plusHalf = half >= FILLED || (weakHalf && whole.index !== null && half >= levels[whole.index] / 2);
+    return {
       exerciseId: exerciseIds[i],
       mark: whole.index === null ? null : whole.index + (plusHalf ? 0.5 : 0),
       unclear: !!whole.unclear || weakHalf,
@@ -355,14 +338,11 @@ export async function readCircles(image, getExercises, onClean = () => {}) {
       ...(whole.second !== undefined && { second: whole.second }),
       ...(weakHalf && { weakHalf: plusHalf ? 'counted' : 'left out' }),
     };
-    if (mark.unclear || mark.mark === null) unsure.push(...outline(line));
-    return mark;
   });
   return {
     competitor: { number: t.several || o.index === null ? null : (t.index ?? 0) * 10 + o.index, unclear: !!(t.unclear || o.unclear) },
     judge: { number: j.index === null ? null : j.index + 1, unclear: !!j.unclear },
     round: { number: r.index === null ? null : r.index + 1, unclear: !!r.unclear },
     marks,
-    unsure,
   };
 }

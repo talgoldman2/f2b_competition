@@ -46,14 +46,11 @@ test('circles: weak marks are suggested, but always for the admin to check', asy
   const r = await read(await photo(PAGE, answers, { pen: '#d6d6d6', shadow: 0.5, tilt: 0.1 }));
   assert.deepEqual(r.marks.map((m) => m.mark), marks);
   assert.ok(r.marks.every((m) => m.unclear));
-  assert.ok(r.unsure.length >= marks.length && r.unsure.flat().every((n) => n > 0 && n < 1));
   // A rubbed-out mark next to a firm one, and a trace in the half circle.
   const two = await read(await photo(PAGE, { ...answers, extra: [[3, 9], [5, 11]] }, { extraPen: '#c8c8c8' }));
   assert.deepEqual([two.marks[3].mark, two.marks[3].unclear, two.marks[3].second], [6, true, 9]);
   assert.deepEqual([two.marks[5].mark, two.marks[5].unclear, two.marks[5].weakHalf], [8, true, 'left out']);
   assert.equal(two.marks.filter((m) => m.unclear).length, 2);
-  // Firm marks need no check, so nothing is outlined.
-  assert.deepEqual((await read(await photo(PAGE, answers))).unsure, []);
 });
 test('circles: cut-off, unknown and other pages', async () => {
   const good = await photo(PAGE, answers);

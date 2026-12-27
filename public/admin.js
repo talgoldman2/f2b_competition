@@ -383,19 +383,8 @@ async function scanDetail(id) {
   const page = (turn) => `/api/admin/sheets/${s.id}/page${turn ? `?turn=${turn}` : ''}`;
   let turn = 0;
   const picture = h('img', { src: page(0), alt: 'דף השיפוט. נפתח בגודל מלא.' });
-  // Outlines around what was not read with certainty. They turn with the picture.
-  const outlines = s.unsure.map(() => h('i', { class: 'unsure-spot', 'aria-hidden': 'true' }));
-  const placeOutlines = () => s.unsure.forEach((box, i) => {
-    let [x0, y0, x1, y1] = box;
-    for (let n = 0; n < turn; n++) [x0, y0, x1, y1] = [1 - y1, x0, 1 - y0, x1];
-    Object.assign(outlines[i].style, { left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%` });
-  });
-  picture.onload = placeOutlines;
-  const full = h('a', { href: page(0), target: '_blank', class: 'photo' }, h('span', { class: 'sheet-picture' }, picture, outlines));
-  picture.onerror = () => {
-    outlines.forEach((o) => o.remove());
-    if (!picture.src.endsWith(original)) full.href = picture.src = original;
-  };
+  const full = h('a', { href: page(0), target: '_blank', class: 'photo' }, picture);
+  picture.onerror = () => { if (!picture.src.endsWith(original)) full.href = picture.src = original; };
   const rotate = () => { turn = (turn + 1) % 4; full.href = picture.src = page(turn); };
   frame('scans',
     h('div', { class: 'bar' }, h('a', { href: `#c/${comp.id}/scans`, class: 'back' }, 'חזרה לסריקות'),
@@ -404,7 +393,6 @@ async function scanDetail(id) {
     h('div', { class: s.hasPhoto ? 'review' : null },
       s.hasPhoto && h('div', { class: 'paper' }, full,
         h('div', { class: 'paper-tools' }, h('button', { type: 'button', onclick: rotate }, 'סיבוב'),
-          s.unsure.length > 0 && h('small', {}, 'באדום: לא ברור'),
           h('a', { href: original, target: '_blank' }, 'התמונה המקורית שצולמה'))),
       s.status === 'processing' ? h('p', { class: 'card' }, 'הדף עדיין בקריאה.') :
       h('form', { class: 'card', onsubmit: act(async () => {

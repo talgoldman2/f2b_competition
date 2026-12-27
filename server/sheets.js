@@ -31,7 +31,6 @@ export function fromCircles(c, now, { date: printedDate, notes, people }, scanne
     date: printedDate || new Date(day - day.getTimezoneOffset() * 60e3).toISOString().slice(0, 10),
     unclearFields: ['judge', 'competitor', 'round'].filter((f) => c[f].unclear),
     marks: c.marks,
-    unsure: c.unsure,
   };
 }
 
@@ -256,7 +255,6 @@ export function createSheets({ db, readPage, onChange }) {
       const readMarks = new Map(read?.marks.map((m) => [m.exerciseId, m]));
       return {
         hasPhoto: !!db.prepare('SELECT 1 FROM sheet_images WHERE sheet_id = ?').get(sheet.id),
-        unsure: (sheet.status === 'review' && read?.unsure) || [],
         read: read && { by: read.by ?? 'ai', judge: read.judgeWritten, competitor: read.competitorWritten, round: read.round, date: read.date, datePrinted: read.datePrinted },
         id: sheet.id, status: sheet.status, round: sheet.round, date: sheet.flight_date,
         judgeId: sheet.judge_id, judge: judges.find((j) => j.id === sheet.judge_id)?.name ?? null,
