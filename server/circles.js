@@ -244,6 +244,19 @@ function followRow(at, xs, y, r) {
   }
   return best.down;
 }
+/** The last bit: puts one circle exactly on its printed ring, up to half a radius away. Real paper is never quite even. */
+function settle(at, x, y, r) {
+  let best = { score: -Infinity };
+  for (let sy = -0.5; sy <= 0.5; sy += 0.125) for (let sx = -0.5; sx <= 0.5; sx += 0.125) {
+    const cx = x + sx * r, cy = y + sy * r;
+    let ring = 0, around = 0;
+    for (const [dx, dy] of RING) ring += at(x, cx + dx * r, cy + dy * r);
+    for (const [dx, dy] of AROUND) around += at(x, cx + dx * r * 1.5, cy + dy * r * 1.5);
+    const score = around / AROUND.length - ring / RING.length - Math.hypot(sx, sy) * 20; // when in doubt, stay
+    if (score > best.score) best = { score, at: [cx, cy] };
+  }
+  return best.at;
+}
 const across = (x) => (x - TICK.x[0]) / (TICK.x[1] - TICK.x[0]);
 
 // The area sampled around each circle, in parts of its radius.
@@ -273,8 +286,8 @@ function inkIn(img, map, { x: xs, y, r, small }) {
   };
   const down = small ? followRow(at, xs, y, r) : () => 0;
   const seen = xs.map((x) => {
-    const cy = y + down(x);
-    const values = SPOTS.map(([dx, dy]) => at(x, x + dx * r, cy + dy * r));
+    const [cx, cy] = settle(at, x, y + down(x), r);
+    const values = SPOTS.map(([dx, dy]) => at(x, cx + dx * r, cy + dy * r));
     const paper = Math.max([...values].sort((p, q) => p - q)[Math.floor(values.length * 0.9)], 1);
     return values.map((v) => Math.max(0, 1 - v / paper));
   });
@@ -290,10 +303,10 @@ function inkIn(img, map, { x: xs, y, r, small }) {
 }
 
 // Limits, from the test photos: quick and careless filling is at least 0.28 dark and covers 0.7 of a small circle; empty
-// circles stay below 0.05. Ticks, crosses, dots and lines cover less, and stains and weak marks are lighter.
+// circles stay below 0.05, and below 0.09 on real, uneven paper. Ticks, crosses, dots and lines cover less, and stains and weak marks are lighter.
 const DARK = 0.24;
 const FAINT = 0.12; // next to a filled circle: worth a look, for example a mark that was rubbed out
-const TRACE = 0.05;
+const TRACE = 0.09;
 /** 'full': certainly a filled circle. 'weak': something is there, for the admin to check. null: nothing, or only a stain. */
 function judgeInk({ level, cover, around }, small) {
   if (level >= DARK) return cover >= (small ? 0.7 : 0.5) && around < level / 2 ? 'full' : 'weak';
