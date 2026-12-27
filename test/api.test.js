@@ -188,17 +188,21 @@ test('admin types results in without a photo', async () => {
   const row = (await call('public', 'GET', `/api/results/${c.id}`)).body.rows.find((r) => r.id === c.competitors[1].id);
   assert.deepEqual(row.rounds[1], { score: null, judges: 1 });
 });
-test('typed results can be exported, and the judging export has only the rounds that count', async () => {
-  const n = (await call('admin', 'POST', '/api/admin/competitions', { name: 'Typed', location: '', date: '2026-12-25', rounds: 3, judges: ['Ann'], competitors: ['Dan', 'Eve'] })).body;
+test('typed results can be exported, and the judging export goes by competitor, judge and round', async () => {
+  const n = (await call('admin', 'POST', '/api/admin/competitions', { name: 'Typed', location: '', date: '2026-12-25', rounds: 3, judges: ['Ann', 'Bob'], competitors: ['Dan', 'Eve'] })).body;
   const url = `/api/admin/competitions/${n.id}`;
   const pages = async (file) => (await call('admin', 'GET', `${url}/${file}`)).body.toString('latin1').match(/\/Type \/Page\b/g).length;
   assert.equal((await call('admin', 'GET', `${url}/judging.pdf`)).status, 404);
-  for (const [round, mark] of [[1, 5], [2, 8.5], [3, 7]]) {
-    const typed = { judgeId: n.judges[0].id, competitorId: n.competitors[0].id, round, date: '2026-12-25', marks: Object.fromEntries(n.exercises.map((e) => [e.id, mark])) };
+  for (const [who, judge, round, mark] of [[1, 0, 1, 6], [0, 1, 1, 5], [0, 0, 2, 8.5], [0, 0, 1, 7], [0, 0, 3, 4]]) {
+    const typed = { judgeId: n.judges[judge].id, competitorId: n.competitors[who].id, round, date: '2026-12-25', marks: Object.fromEntries(n.exercises.map((e) => [e.id, mark])) };
     assert.equal((await call('admin', 'POST', `${url}/sheets`, typed)).status, 201);
   }
-  assert.equal(await pages('scans.pdf'), 3);
-  assert.equal(await pages('judging.pdf'), 2);
+  assert.equal(await pages('scans.pdf'), 5);
+  assert.equal(await pages('judging.pdf'), 5); // every approved page, also of a round that is not one of the best two
+  // The list of contents shows the order. PDFKit writes these titles as UTF-16.
+  const text = (await call('admin', 'GET', `${url}/judging.pdf`)).body.toString('latin1');
+  const titles = [...text.matchAll(/\/Title \(\xfe\xff((?:\\[^]|[^\\)])*)\)/g)].map((m) => Buffer.from(m[1].replace(/\\([^])/g, '$1'), 'latin1').swap16().toString('utf16le'));
+  assert.deepEqual(titles.filter((t) => t.includes(' - ')), ['Dan - Ann - סבב 1', 'Dan - Ann - סבב 2', 'Dan - Ann - סבב 3', 'Dan - Bob - סבב 1', 'Eve - Ann - סבב 1']);
   assert.equal((await call('admin', 'GET', `${url}/photos.zip`)).status, 404); // nothing was photographed
   assert.equal((await call('judge', 'GET', `${url}/judging.pdf`)).status, 401);
   assert.ok((await call('admin', 'DELETE', url)).status < 300);

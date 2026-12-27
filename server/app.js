@@ -323,13 +323,20 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
     const ids = typeof req.query.ids === 'string' && new Set(req.query.ids.split(',').map(Number));
     return (s) => !ids || ids.has(s.id);
   };
-  /** The pages that `wanted` accepts, by judge, round and competitor. */
-  const pagesFor = (req, wanted) => {
+  /** The pages that `wanted` accepts, sorted and named by `by`. */
+  const pagesFor = (req, wanted, by = ['judge', 'round', 'competitor']) => {
     const list = sheets.list(req.competition.id).map(sheets.view).filter(wanted);
     if (!list.length) throw new HttpError(404, 'אין דפים לייצוא.');
     const place = (people, id) => people.findIndex((p) => p.id === id) + 1 || 1e6;
     const judges = listOf(db, 'judges', req.competition.id), competitors = listOf(db, 'competitors', req.competition.id);
-    const order = (s) => [place(judges, s.judgeId), s.round ?? 1e6, place(competitors, s.competitorId), s.id];
+    const order = (s) => {
+      const at = { judge: place(judges, s.judgeId), round: s.round ?? 1e6, competitor: place(competitors, s.competitorId) };
+      return [...by.map((key) => at[key]), s.id];
+    };
+    const title = (s) => {
+      const names = { judge: s.judge ?? 'שופט לא ידוע', round: s.round ? `סבב ${s.round}` : 'סבב לא ידוע', competitor: s.competitor ?? 'מתחרה לא ידוע' };
+      return by.map((key) => names[key]).join(' - ');
+    };
     return list.map((s) => ({ s, key: order(s) }))
       .sort((a, b) => a.key.reduce((d, v, i) => d || v - b.key[i], 0))
       .map(({ s }) => ({
@@ -339,7 +346,7 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
           total: s.total,
           flight: { judge: judges.find((j) => j.id === s.judgeId), competitor: competitors.find((p) => p.id === s.competitorId), round: s.round, date: s.date },
         },
-        id: s.id, date: new Date(s.createdAt), name: [s.judge ?? 'שופט לא ידוע', s.round ? `סבב ${s.round}` : 'סבב לא ידוע', s.competitor ?? 'מתחרה לא ידוע'].join(' - '),
+        id: s.id, date: new Date(s.createdAt), name: title(s),
       }));
   };
   const attach = (req, res, type, what, latin, ending) => {
@@ -359,11 +366,9 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
     })());
   };
   admin.get(`${base}/:cid/scans.pdf`, (req, res) => sendPages(req, res, pagesFor(req, chosen(req)), 'סריקות', 'scans'));
-  // The pages behind the final results: approved, and of a round that was used in the competitor's result.
-  admin.get(`${base}/:cid/judging.pdf`, (req, res) => {
-    const used = new Set(results(db, req.competition.id).rows.flatMap((p) => p.counted.filter((r) => p.rounds[r - 1].score !== null).map((r) => `${p.id}:${r}`)));
-    return sendPages(req, res, pagesFor(req, (s) => s.status === 'accepted' && used.has(`${s.competitorId}:${s.round}`)), 'שיפוט', 'judging');
-  });
+  // Every approved page, by competitor, judge and round.
+  admin.get(`${base}/:cid/judging.pdf`, (req, res) =>
+    sendPages(req, res, pagesFor(req, (s) => s.status === 'accepted', ['competitor', 'judge', 'round']), 'שיפוט', 'judging'));
   admin.get(`${base}/:cid/photos.zip`, async (req, res) => {
     const wanted = chosen(req);
     const list = pagesFor(req, (s) => s.hasPhoto && wanted(s));

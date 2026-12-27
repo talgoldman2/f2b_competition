@@ -317,7 +317,7 @@ async function resultsTab() {
   frame('results', !rows.length || !judges.length ? h('p', { class: 'card empty' }, 'יש להוסיף קודם שופטים ומתחרים.') : h('div', { class: 'scores-page' },
     h('div', { class: 'bar' }, h('p', { class: 'muted' }, 'רק דפים מאושרים נספרים. הממוצע מופיע אחרי אישור הדפים של כל השופטים.'),
       comp.exercises.length > 0 && h('div', { class: 'actions' },
-        rows.some((p) => p.final !== null) && h('a', { class: 'button', href: `/api${url('/judging.pdf')}`, target: '_blank', title: 'הדפים המאושרים שנכנסו לחישוב התוצאה' }, 'ייצוא שיפוט'),
+        rows.some((p) => p.rounds.some((r) => r.judges > 0)) && h('a', { class: 'button', href: `/api${url('/judging.pdf')}`, target: '_blank', title: 'כל הדפים המאושרים, לפי מתחרה, שופט וסבב' }, 'ייצוא שיפוט'),
         h('a', { class: 'button primary', href: `/api${url('/results.pdf')}`, target: '_blank' }, 'ייצוא תוצאות'))),
     nth.map((r) => table(`סבב ${r + 1}`, ['מתחרה', ...judges, 'ממוצע'], byNumber.map((p) => h('tr', {}, name(p),
       p.rounds[r].byJudge.map((s) => h('td', {}, s === null ? '–' : s.toFixed(1))), h('td', { class: 'sum' }, showScore(p.rounds[r].score)))))),
