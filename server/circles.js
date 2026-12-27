@@ -273,15 +273,16 @@ function darkness(img, map, { x: xs, y, r, small }) {
 }
 
 // How much darker than the empty circles of its row a circle is. Empty ones stay below 0.03 in the test photos.
-const FILLED = 0.24; // certainly a mark
+const FILLED = 0.18; // certainly a mark
+const DOUBLE = 0.24; // a second circle this dark is a second mark, not a rubbed-out one
 const FAINT = 0.12; // next to a filled circle: worth a look, for example a mark that was rubbed out
-const TRACE = 0.05; // alone in its row: probably a weak mark. Always shown to the admin as unclear.
+const TRACE = 0.04; // alone in its row: probably a weak mark. Always shown to the admin as unclear.
 /** Which one circle of a row is filled. `second`: another circle that has something in it. */
 function choose(levels) {
   const [top, next] = levels.map((_, i) => i).sort((a, b) => levels[b] - levels[a]);
   const high = levels[top], low = levels[next];
   if (high < TRACE) return { index: null };
-  if (low >= FILLED) return { index: null, several: true };
+  if (low >= DOUBLE) return { index: null, several: true };
   if (high >= FILLED) return low >= FAINT ? { index: top, unclear: true, second: next } : { index: top };
   if (low < TRACE) return { index: top, unclear: true };
   // Two weak marks: only if one clearly stands out.
