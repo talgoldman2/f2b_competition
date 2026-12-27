@@ -1,8 +1,10 @@
 import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import sharp from 'sharp';
 import { createAuth, createLimiter } from './auth.js';
 import { MAX_PEOPLE, activeExercises, addPerson, blankPageId, defaultExercises, getSecret, incompleteFlights, listOf, newPin, readyPageId, results, setDefaultExercises } from './db.js';
+import { cleanPage } from './clean.js';
 import { circleSheetPdf, numbersPdf, resultsPdf, scoreSheetPdf } from './pdf.js';
 import { createSheets, isDate } from './sheets.js';
 
@@ -335,6 +337,24 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
     const image = db.prepare('SELECT mime, data FROM sheet_images WHERE sheet_id = ?').get(req.sheet.id);
     if (!image) throw new HttpError(404, 'אין תמונה.');
     res.type(image.mime).send(image.data);
+  });
+  // The same photo made easy to read. If the page cannot be found in it, the photo as it is. `turn`: quarter turns.
+  const lastClean = new Map();
+  admin.get('/sheets/:sid/page', async (req, res) => {
+    const id = req.sheet.id;
+    const turn = Number(req.query.turn ?? 0);
+    if (![0, 1, 2, 3].includes(turn)) throw bad('סיבוב לא מוכר.');
+    if (!lastClean.has(id)) {
+      const image = db.prepare('SELECT data FROM sheet_images WHERE sheet_id = ?').get(id);
+      if (!image) throw new HttpError(404, 'אין תמונה.');
+      const work = cleanPage(image.data).catch(() => null).then((page) => page ?? sharp(image.data).rotate().jpeg({ quality: 85 }).toBuffer());
+      lastClean.set(id, work);
+      work.catch(() => lastClean.delete(id));
+      if (lastClean.size > 8) lastClean.delete(lastClean.keys().next().value);
+    }
+    let page;
+    try { page = await lastClean.get(id); } catch { throw new HttpError(422, 'אי אפשר להציג את התמונה.'); }
+    res.type('image/jpeg').send(turn ? await sharp(page).rotate(turn * 90).jpeg({ quality: 85 }).toBuffer() : page);
   });
   const sheetReply = (req, res) => res.json(sheets.view(sheets.get(req.sheet.id)));
   admin.put('/sheets/:sid', (req, res) => {

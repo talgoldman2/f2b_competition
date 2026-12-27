@@ -221,16 +221,21 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
 .icon { min-width: 44px; padding: .3rem; border-color: var(--line); }
 .photo { display: block; overflow: auto; background: #dfe6ee; border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
 .photo img { width: 100%; display: block; }
+.paper-tools { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: .4rem; }
 /* Phones: the photo stays in view above the marks. Wider screens: photo and marks side by side. */
 @media (max-width: 639px) {
-  .photo { position: sticky; top: 0; z-index: 1; max-height: 42dvh; margin-bottom: .8rem; box-shadow: 0 4px 10px #10243e33; }
+  .paper { position: sticky; top: 0; z-index: 1; margin: 0 -1rem .8rem; padding: 0 1rem .4rem; background: var(--paper); box-shadow: 0 6px 8px -6px #10243e55; }
+  .photo { max-height: 40dvh; }
 }
 @media (min-width: 640px) {
   .review { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
-  .photo { position: sticky; top: .5rem; max-height: calc(100dvh - 1rem); }
+  .paper { position: sticky; top: .5rem; }
+  .photo { max-height: calc(100dvh - 5rem); }
 }
 /* Compact, so the marks sit beside the same rows in the photo. */
 .review .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+.review .grid > div { min-width: 0; }
+.review input[type="date"] { min-width: 0; width: 100%; padding-inline: .5rem; }
 .review .marktable { font-size: .92rem; }
 .review .marktable input { min-height: 38px; padding-block: .2rem; }
 @media (max-width: 639px) {

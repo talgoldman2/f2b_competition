@@ -198,6 +198,13 @@ function findPage(img) {
   return { markers: markers.length };
 }
 
+/** Where the page is in a photo, or null. `map` takes page points to pixels of the photo at `width`. */
+export async function locatePage(image) {
+  const img = await load(image);
+  const page = findPage(img);
+  return page.id ? { map: page.map, width: img.width } : null;
+}
+
 /** How far a side mark is from where it should be. Corrects for paper that is not flat. */
 function tickOffset(img, map, x, y) {
   const [px, py] = map(x, y);

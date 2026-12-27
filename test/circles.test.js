@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import sharp from 'sharp';
 import { PageError, readCircles } from '../server/circles.js';
+import { cleanPage } from '../server/clean.js';
 import { photo } from './photo.js';
 
 // Page code 7, 15 exercises. The older page has large circles; it is no longer printed but must still be read.
@@ -49,4 +50,17 @@ test('circles: cut-off, unknown and other pages', async () => {
   await assert.rejects(readCircles(good, () => { throw new PageError('other'); }), PageError);
   assert.equal(await read(await sharp({ create: { width: 800, height: 1000, channels: 3, background: '#eee' } }).jpeg().toBuffer()), null);
   assert.equal(await read(Buffer.from('not a picture')), null);
+});
+test('clean page: upright, cropped and without shadow, however the photo was taken', async () => {
+  const whole = await sharp(PAGE).flatten({ background: '#fff' }).resize({ width: 595, height: 842, fit: 'fill' })
+    .extract({ left: 10, top: 10, width: 575, height: 822 }).blur(2).greyscale().raw().toBuffer();
+  for (const look of [{}, { turn: 1, tilt: 0.1 }, { turn: 2, shadow: 0.6 }, { turn: 3, width: 1000, height: 1333 }]) {
+    const page = await cleanPage(await photo(PAGE, { ...answers, competitor: null, judge: null, round: null, marks: Array(15).fill(null) }, look));
+    const seen = await sharp(page).resize({ width: 575, height: 822, fit: 'fill' }).blur(2).greyscale().raw().toBuffer();
+    let off = 0;
+    for (let i = 0; i < seen.length; i++) off += Math.abs(seen[i] - whole[i]);
+    assert.ok(off / seen.length < 6, `${JSON.stringify(look)}: ${off / seen.length}`);
+  }
+  const desk = await sharp({ create: { width: 800, height: 1000, channels: 3, background: '#eee' } }).jpeg().toBuffer();
+  assert.equal(await cleanPage(desk), null);
 });

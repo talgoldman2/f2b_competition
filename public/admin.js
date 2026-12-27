@@ -379,13 +379,21 @@ async function scanDetail(id) {
   const next = all.filter((x) => x.status === 'review' && x.id !== id).sort((a, b) => a.id - b.id)[0];
   const forward = () => { if (s.status === 'review' && next) location.hash = `#c/${comp.id}/scan/${next.id}`; else back(); };
   const fields = sheetFields(s);
-  const src = `/api/admin/sheets/${s.id}/image`;
+  const original = `/api/admin/sheets/${s.id}/image`;
+  const page = (turn) => `/api/admin/sheets/${s.id}/page${turn ? `?turn=${turn}` : ''}`;
+  let turn = 0;
+  const picture = h('img', { src: page(0), alt: 'דף השיפוט. נפתח בגודל מלא.' });
+  const full = h('a', { href: page(0), target: '_blank', class: 'photo' }, picture);
+  picture.onerror = () => { if (!picture.src.endsWith(original)) full.href = picture.src = original; };
+  const rotate = () => { turn = (turn + 1) % 4; full.href = picture.src = page(turn); };
   frame('scans',
     h('div', { class: 'bar' }, h('a', { href: `#c/${comp.id}/scans`, class: 'back' }, 'חזרה לסריקות'),
       h('span', { class: `badge ${s.status === 'review' ? 'waiting' : s.status}` }, STATUS[s.status])),
     s.problems.length > 0 && h('ul', { class: 'card problems' }, s.problems.map((p) => h('li', {}, p))),
     h('div', { class: s.hasPhoto ? 'review' : null },
-      s.hasPhoto && h('a', { href: src, target: '_blank', class: 'photo' }, h('img', { src, alt: 'צילום דף השיפוט. נפתח בגודל מלא.' })),
+      s.hasPhoto && h('div', { class: 'paper' }, full,
+        h('div', { class: 'paper-tools' }, h('button', { type: 'button', onclick: rotate }, 'סיבוב'),
+          h('a', { href: original, target: '_blank' }, 'התמונה המקורית שצולמה'))),
       s.status === 'processing' ? h('p', { class: 'card' }, 'הדף עדיין בקריאה.') :
       h('form', { class: 'card', onsubmit: act(async () => {
         if (!await fields.send('PUT', `/admin/sheets/${s.id}`)) return;

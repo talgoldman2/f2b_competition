@@ -52,7 +52,7 @@ HTTPS is also what lets Android install the app on the home screen. On iPhone us
      Ready pages fit only the competition and the server they were printed from. Anything on a page that no longer fits the competition (exercises, names, date) is listed for the admin.
    - **Handwriting**: judges write numbers. Read by AI (paid), or typed in by the admin next to the photo.
 3. Give judges the `/judge` address and the 4 numbers. They photograph each page.
-4. **Every scanned page waits for the admin.** In **Scans**, the photo and what was read are side by side; correct what is wrong and approve. Nothing counts before that.
+4. **Every scanned page waits for the admin.** In **Scans**, the page (straightened, cropped and with shadows removed, with a link to the original photo) and what was read are side by side; correct what is wrong and approve. Nothing counts before that.
    Results can also be typed in without a photo (**Scans > Manual entry**); those count as soon as they are saved.
 5. **Results** in the admin area shows every judge's score for each round, and the summary. It can be exported to PDF.
 6. **Finish competition** when the last page is in.

@@ -166,6 +166,8 @@ test('retake replaces the earlier photo, admin corrects, replaces and discards',
   await call('admin', 'POST', `/api/admin/sheets/${second.id}/discard`);
   assert.deepEqual((await zed()).rounds[0], { score: null, judges: 1 });
   assert.equal((await call('admin', 'GET', `/api/admin/sheets/${second.id}/image`)).body.length, PNG.length);
+  assert.equal((await call('admin', 'GET', `/api/admin/sheets/${second.id}/page?turn=4`)).status, 400);
+  assert.equal((await call('judge', 'GET', `/api/admin/sheets/${second.id}/page`)).status, 401);
 });
 test('admin types results in without a photo', async () => {
   const url = `/api/admin/competitions/${c.id}/sheets`;
