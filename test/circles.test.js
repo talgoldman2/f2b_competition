@@ -34,6 +34,14 @@ for (const [name, page, look] of cases) {
     assert.deepEqual(r.marks.map((m) => m.exerciseId), ids);
   });
 }
+// The circles move sideways off their places. That must not make the empty ones look like weak marks.
+test('circles: paper curled sideways', async () => {
+  for (const curl of [-0.008, 0.008]) {
+    const r = await read(await photo(PAGE, answers, { curl, bend: 0.004 }));
+    assert.deepEqual(r.marks.map((m) => m.mark), marks);
+    assert.deepEqual(r.marks.filter((m) => m.unclear), []);
+  }
+});
 test('circles: empty and double answers are reported, never guessed', async () => {
   const r = await read(await photo(PAGE, { ...answers, competitor: null, judge: null, marks: marks.with(0, null), extra: [[3, 9]] }));
   assert.equal(r.competitor.number, null);

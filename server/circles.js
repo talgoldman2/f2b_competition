@@ -226,29 +226,38 @@ const RING = row(0, Math.PI / 8, 16).map((a) => [Math.cos(a), Math.sin(a)]);
 const AROUND = RING.filter(([, dy]) => dy > -0.1);
 /**
  * Paper that curls can move the middle of a row while its side marks stay in place, and small circles are easily
- * missed. Finds the shift and the bow (in points, down) that put the row on its printed circles.
+ * missed. Finds how far (in points, down and sideways) each place in the row moved: a shift and a bow in each direction.
  */
 function followRow(at, xs, y, r) {
-  let best = { score: -Infinity };
-  for (let bow = -8; bow <= 8; bow += 0.5) for (let shift = -1.5; shift <= 1.5; shift += 0.5) {
-    const down = (x) => shift + bow * 4 * across(x) * (1 - across(x));
-    let score = -(Math.abs(bow) + Math.abs(shift)) * 0.3; // when in doubt, flat
+  const move = ([shift, bow]) => (x) => shift + bow * 4 * across(x) * (1 - across(x));
+  const score = (down, side) => {
+    const [dy0, dx0] = [move(down), move(side)];
+    let sum = -[...down, ...side].reduce((n, v) => n + Math.abs(v), 0) * 0.3; // when in doubt, flat
     for (const x of xs) {
-      const cy = y + down(x);
+      const cx = x + dx0(x), cy = y + dy0(x);
       let ring = 0, around = 0;
-      for (const [dx, dy] of RING) ring += at(x, x + dx * r, cy + dy * r);
-      for (const [dx, dy] of AROUND) around += at(x, x + dx * r * 1.5, cy + dy * r * 1.5);
-      score += Math.min(around / AROUND.length - ring / RING.length, 60); // a filled circle counts no more than an empty one
+      for (const [dx, dy] of RING) ring += at(x, cx + dx * r, cy + dy * r);
+      for (const [dx, dy] of AROUND) around += at(x, cx + dx * r * 1.5, cy + dy * r * 1.5);
+      sum += Math.min(around / AROUND.length - ring / RING.length, 60); // a filled circle counts no more than an empty one
     }
-    if (score > best.score) best = { score, down };
-  }
-  return best.down;
+    return sum;
+  };
+  const pick = (list) => list.map((c) => ({ c, n: score(...c) })).reduce((a, b) => (b.n > a.n ? b : a)).c;
+  const steps = (from, to, step) => row(from, step, Math.round((to - from) / step) + 1);
+  const pairs = (shifts, bows) => shifts.flatMap((s) => bows.map((b) => [s, b]));
+  // Both directions together first, in large steps: one alone can end up on the printed numbers above the circles.
+  const sides = pairs([0], steps(-4, 4, 2));
+  let [down, side] = pick(pairs(steps(-1, 1, 1), steps(-8, 8, 1)).flatMap((d) => sides.map((s) => [d, s])));
+  // Then each on its own, in small steps.
+  side = pick(pairs(steps(-1.5, 1.5, 0.5), steps(-4, 4, 0.5)).map((s) => [down, s]))[1];
+  down = pick(pairs(steps(-1.5, 1.5, 0.5), steps(-8, 8, 0.5)).map((d) => [d, side]))[0];
+  return { down: move(down), side: move(side) };
 }
 /** The last bit: puts one circle exactly on its printed ring, up to half a radius away. Real paper is never quite even. */
-function settle(at, x, y, r) {
+function settle(at, x, px, y, r) {
   let best = { score: -Infinity };
   for (let sy = -0.5; sy <= 0.5; sy += 0.125) for (let sx = -0.5; sx <= 0.5; sx += 0.125) {
-    const cx = x + sx * r, cy = y + sy * r;
+    const cx = px + sx * r, cy = y + sy * r;
     let ring = 0, around = 0;
     for (const [dx, dy] of RING) ring += at(x, cx + dx * r, cy + dy * r);
     for (const [dx, dy] of AROUND) around += at(x, cx + dx * r * 1.5, cy + dy * r * 1.5);
@@ -288,7 +297,7 @@ function inkIn(img, map, { x: xs, y, r, small }) {
   const at = (x, px, py) => {
     return pixel(img, place(x, px, py));
   };
-  const down = small ? followRow(at, xs, y, r) : () => 0;
+  const { down, side } = small ? followRow(at, xs, y, r) : { down: () => 0, side: () => 0 };
   /** The strip from x0 to x1 and from y0 to y1 as the paper really lies: points around it, in parts of the picture. */
   const band = (x0, x1, y0, y1) => {
     const edge = row(x0, (x1 - x0) / 6, 7).map((x) => [x, down(x)]);
@@ -296,7 +305,7 @@ function inkIn(img, map, { x: xs, y, r, small }) {
       .map(([u, v]) => [u / img.width, v / img.height].map((n) => Math.round(n * 1e4) / 1e4));
   };
   const seen = xs.map((x) => {
-    const [cx, cy] = settle(at, x, y + down(x), r);
+    const [cx, cy] = settle(at, x, x + side(x), y + down(x), r);
     const values = SPOTS.map(([dx, dy]) => at(x, cx + dx * r, cy + dy * r));
     const paper = Math.max([...values].sort((p, q) => p - q)[Math.floor(values.length * 0.9)], 1);
     return values.map((v) => Math.max(0, 1 - v / paper));
