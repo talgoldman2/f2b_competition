@@ -1,7 +1,8 @@
-import { api, h, hero, joined, passwordForm, show, showDate, showScore, toast } from './lib.js';
+import { api, h, hero, joined, passwordForm, pressed, show, showDate, showScore, toast } from './lib.js';
 
 let comp = null;
 let timer = null;
+let visit = 0; // goes up when another page is opened, so an answer that comes late does not draw over it
 const lines = (s) => s.split('\n').map((x) => x.trim()).filter(Boolean);
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60e3).toISOString().slice(0, 10);
 
@@ -229,8 +230,10 @@ let scansView = null; // what is on screen. New pages only change the list, so a
 const current = (sheets) => sheets.filter((s) => s.status !== 'discarded');
 const filtered = (sheets) => (filter.state === 'discarded' ? sheets : current(sheets)).filter((s) => Object.entries(filter).every(([key, v]) => !v || (v === 'none' ? !s[key] : String(s[key]) === v)));
 
-async function scans() {
+async function scans(late) {
   const sheets = await api('GET', url('/sheets'));
+  const data = JSON.stringify([comp, sheets]);
+  if (late() || (scansView?.box.isConnected && (pressed || scansView.data === data))) return;
   // Waiting pages first, the oldest on top. Everything else, the newest on top.
   sheets.sort((a, b) => ORDER[a.status] - ORDER[b.status] || (a.status === 'review' ? a.id - b.id : b.id - a.id));
   if (filterFor !== comp.id) { filter = { ...NO_FILTER }; chosen.clear(); filterFor = comp.id; }
@@ -260,7 +263,7 @@ async function scans() {
       h('div', { class: 'filters', role: 'group', 'aria-label': 'סינון הסריקות' }, h('div', { class: 'menus' }, menusRow), summary), box, exporter);
   }
   document.querySelector('.tabs [aria-current]').textContent = scansLabel();
-  scansView.sheets = sheets;
+  Object.assign(scansView, { sheets, data });
   drawScans();
 }
 
@@ -304,10 +307,11 @@ function drawExport(pages) {
 }
 
 let shown = ''; // what the results tab shows now, so it is drawn again only after a change
-async function resultsTab() {
+async function resultsTab(late) {
   const data = await api('GET', url('/results'));
+  if (late()) return;
   const next = JSON.stringify([comp, data]);
-  if (document.querySelector('.scores-page') && shown === next) return;
+  if (document.querySelector('.scores-page') && (pressed || shown === next)) return;
   shown = next;
   const { competition: c, judges, rows } = data;
   const nth = Array.from({ length: c.rounds }, (_, i) => i);
@@ -396,8 +400,9 @@ function manual() {
     who), marks, h('div', { class: 'save' }, total, h('button', { class: 'primary' }, 'שמירה'))));
 }
 
-async function scanDetail(id) {
+async function scanDetail(id, late) {
   const all = await api('GET', url('/sheets'));
+  if (late()) return;
   const s = all.find((x) => x.id === id);
   const back = () => { location.hash = `#c/${comp.id}/scans`; };
   if (!s) return back();
@@ -443,7 +448,7 @@ async function scanDetail(id) {
         h('button', { class: 'primary' }, s.status === 'accepted' ? 'שמירת השינויים' : 'אישור הדף'),
         s.status === 'review' && s.hasPhoto && h('button', { type: 'button', onclick: act(async () => { await api('POST', `/admin/sheets/${s.id}/read-again`, {}); back(); }) }, 'קריאה חוזרת'),
         s.status !== 'discarded' && h('button', { type: 'button', class: 'link danger', onclick: act(async () => {
-          if (!confirm('להסיר את הדף? הוא לא ייספר, אבל עדיין יופיע ברשימה.')) return;
+          if (!confirm('להסיר את הדף? הוא לא ייספר, ויוסתר מהרשימה. אפשר למצוא אותו בסינון לפי סטטוס.')) return;
           await api('POST', `/admin/sheets/${s.id}/discard`, {});
           forward();
         }) }, 'הסרת הדף')))));
@@ -451,26 +456,32 @@ async function scanDetail(id) {
 
 async function route() {
   clearInterval(timer);
+  const mine = ++visit;
+  const late = () => mine !== visit;
   try {
     const [, id, tab, sub] = /^#c\/(\d+)\/(\w+)(?:\/(\d+))?/.exec(location.hash) ?? [];
     if (location.hash === '#defaults') return await defaults();
     if (!id) return location.hash === '#new' ? (await api('GET', '/admin/competitions'), createForm()) : await home();
-    comp = await api('GET', `/admin/competitions/${id}`);
+    const opened = await api('GET', `/admin/competitions/${id}`);
+    if (late()) return;
+    comp = opened;
     if (tab === 'exercises') exercises();
     else if (tab === 'print') print();
     else if (tab === 'manual') manual();
-    else if (tab === 'scan') await scanDetail(Number(sub));
+    else if (tab === 'scan') await scanDetail(Number(sub), late);
     else if (tab === 'scans' || tab === 'results') {
       const draw = tab === 'scans' ? scans : resultsTab;
-      await draw();
+      await draw(late);
+      if (late()) return;
       timer = setInterval(act(async () => {
         const next = await api('GET', url());
-        if (!location.hash.endsWith(`/${tab}`)) return;
+        if (late()) return;
         comp = next;
-        await draw();
+        await draw(late);
       }), 4000);
     } else setup();
   } catch (err) {
+    if (late()) return;
     if (err.status === 404) location.hash = '#';
     else if (err.status === 401) login();
     else show(h('div', { class: 'card empty' }, h('p', {}, err.message), h('button', { onclick: route }, 'ניסיון נוסף')));

@@ -68,6 +68,8 @@ select { appearance: none; padding-inline-end: 2.2rem; background: #fff url(/che
 .field > span, .login label { font-size: .9rem; font-weight: 600; }
 .grid { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
 .full { grid-column: 1 / -1; }
+/* Pressing and moving a little must not mark text instead of clicking. */
+button, .button, .tabs a, .comps .card, .pick, .pick-all, .filters label, summary { user-select: none; -webkit-user-select: none; }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .8rem; }
 
 .login { max-width: 380px; width: 100%; margin: 9vh auto 0; display: grid; gap: .8rem; padding: 1.7rem; box-shadow: 0 20px 60px #06162b80; }
@@ -292,7 +294,7 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
 .badge.waiting { background: #fff0d6; color: #7a4b00; }
 
 #toast { position: fixed; left: 50%; bottom: calc(1rem + env(safe-area-inset-bottom)); transform: translate(-50%, 200%); background: var(--ink); color: #fff;
-  padding: .8rem 1.3rem; border-radius: 13px; box-shadow: 0 10px 30px #06162b66; z-index: 5; max-width: calc(100vw - 2rem); width: max-content; transition: transform .2s; visibility: hidden; }
+  padding: .8rem 1.3rem; border-radius: 13px; box-shadow: 0 10px 30px #06162b66; z-index: 5; max-width: calc(100vw - 2rem); width: max-content; transition: transform .2s; visibility: hidden; pointer-events: none; }
 #toast.on { transform: translate(-50%, 0); visibility: visible; }
 #toast.error { background: var(--bad); }
 @media (max-width: 560px) {

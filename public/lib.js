@@ -29,6 +29,13 @@ export async function api(method, path, body, type) {
   return data;
 }
 
+// A click is lost if its button is replaced between press and release, so nothing is redrawn while this is true.
+export let pressed = false;
+addEventListener('pointerdown', () => { pressed = true; }, true);
+for (const end of ['pointerup', 'pointercancel', 'blur']) addEventListener(end, () => setTimeout(() => { pressed = false; }), true); // the click comes right after
+// A small slip of the mouse on a link is still a click, not the start of dragging the link away.
+addEventListener('dragstart', (e) => { if (e.target.closest?.('a')) e.preventDefault(); });
+
 let toastTimer;
 export function toast(message, isError = false) {
   const el = document.getElementById('toast');
