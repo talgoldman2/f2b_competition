@@ -65,6 +65,7 @@ export function checkRead(read, { competition, judges, competitors, exercises })
     const m = found.get(e.id);
     if (m?.several) problems.push(`${e.name}: סומן יותר מעיגול אחד.`);
     else if (!m || m.mark === null) problems.push(`${e.name}: לא נמצא ציון.`);
+    else if (m.mark === 10.5) problems.push(`${e.name}: סומנו 10 וגם ½. הציון המרבי הוא 10.`);
     else if (!validMark(m.mark)) problems.push(`${e.name}: הערך ${m.mark} אינו ציון בין 0 ל-10.`);
     else {
       marks[e.id] = m.mark;
@@ -258,9 +259,9 @@ export function createSheets({ db, readPage, onChange }) {
       const readMarks = new Map(read?.marks.map((m) => [m.exerciseId, m]));
       return {
         hasPhoto: !!db.prepare('SELECT 1 FROM sheet_images WHERE sheet_id = ?').get(sheet.id),
-        // Rows to highlight on the clean picture while the page waits for the admin. failed: nothing could be read there.
+        // Rows to highlight on the clean picture while the page waits for the admin. failed: there is no usable mark there.
         bands: sheet.status !== 'review' || !read ? [] : [...(read.bands ?? []), ...exercises.map((e) => readMarks.get(e.id))
-          .filter((m) => m?.band).map((m) => ({ points: m.band, failed: m.mark === null }))],
+          .filter((m) => m?.band).map((m) => ({ points: m.band, failed: !validMark(m.mark) }))],
         read: read && { by: read.by ?? 'ai', judge: read.judgeWritten, competitor: read.competitorWritten, round: read.round, date: read.date, datePrinted: read.datePrinted },
         id: sheet.id, status: sheet.status, round: sheet.round, date: sheet.flight_date,
         judgeId: sheet.judge_id, judge: judges.find((j) => j.id === sheet.judge_id)?.name ?? null,

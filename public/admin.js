@@ -492,7 +492,7 @@ function sheetFields(s) {
       h('table', { class: 'marktable' },
         h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'תרגיל'), h('th', {}, 'K'), s.read && h('th', {}, circles ? 'נקרא' : 'AI'), h('th', {}, 'ציון'))),
         h('tbody', {}, s.marks.map((m, i) => h('tr', {}, h('td', {}, i + 1), h('td', {}, m.name), h('td', {}, m.k),
-          s.read && h('td', { class: m.read === null ? 'ai unsure' : m.unclear ? 'ai unsure maybe' : 'ai' }, m.read ?? '–', m.unclear && ' ?'), h('td', {}, inputs[i]))))),
+          s.read && h('td', { class: m.read === null || m.read > 10 ? 'ai unsure' : m.unclear ? 'ai unsure maybe' : 'ai' }, m.read ?? '–', m.unclear && ' ?'), h('td', {}, inputs[i]))))),
       h('p', { class: 'total' }, total, h('small', {}, ' נקודות')),
     ],
     /** Sends the page. Returns false if the admin chose not to replace an earlier one. */
@@ -566,7 +566,7 @@ async function scanDetail(id, late) {
     h('div', { class: s.hasPhoto ? 'review' : null },
       s.hasPhoto && h('div', { class: 'paper' }, full,
         s.bands.length > 0 && h('p', { class: 'marked-key' }, s.bands.some((b) => !b.failed) && h('span', {}, 'לא ודאי'),
-          s.bands.some((b) => b.failed) && h('span', { class: 'failed' }, 'לא נקרא')),
+          s.bands.some((b) => b.failed) && h('span', { class: 'failed' }, 'לא נקרא או לא תקין')),
         h('div', { class: 'paper-tools' }, h('button', { type: 'button', onclick: rotate }, 'סיבוב'),
           h('a', { href: original, target: '_blank' }, 'התמונה המקורית שצולמה'))),
       s.status === 'processing' ? h('p', { class: 'card' }, 'הדף עדיין בקריאה.') :

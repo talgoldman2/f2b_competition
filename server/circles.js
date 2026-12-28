@@ -381,7 +381,8 @@ export async function readCircles(image, getExercises, onClean = () => {}) {
     const weakHalf = half.kind === 'weak';
     // A weak half counts only if it was filled about as firmly as the mark itself.
     const plusHalf = half.kind === 'full' || (weakHalf && whole.index !== null && half.level >= row[whole.index].level / 2);
-    const unsure = whole.index === null || whole.unclear || weakHalf;
+    const tooHigh = whole.index === 10 && plusHalf; // 10 and also a half: read well, but not a mark
+    const unsure = whole.index === null || whole.unclear || weakHalf || tooHigh;
     return {
       exerciseId: exerciseIds[i],
       mark: whole.index === null ? null : whole.index + (plusHalf ? 0.5 : 0),
