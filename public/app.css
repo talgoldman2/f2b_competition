@@ -270,6 +270,10 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
 .manual .marktable { margin: 0; }
 .exercise-page { display: grid; gap: 1.1rem; grid-template-columns: minmax(0, 1fr); }
 .exercise-page .exercises { margin: 0; }
+.sets { display: grid; gap: .6rem; }
+.set-bar { display: flex; flex-wrap: wrap; align-items: end; gap: .8rem; }
+.set-bar .field { flex: 1 1 14rem; }
+.set-bar .actions { margin: 0; }
 .exercise-page .add { margin: 0; }
 /* Computers: use the width, and keep what belongs together in straight columns. */
 @media (min-width: 900px) {

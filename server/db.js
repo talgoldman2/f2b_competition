@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { finalScore, flightScore, rank, roundScore } from './scoring.js';
 
-// The exercises of a new competition, until the admin changes the default list.
+// The exercise set that a new installation starts with, called f2b.
 export const DEFAULT_EXERCISES = [
   ['שחרור תוך דקה', 1],
   ['המראה וטיסה אופקית', 2],
@@ -26,6 +26,12 @@ export const DEFAULT_EXERCISES = [
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- Lists of { name, k } to start a new competition with. A competition gets its own copy.
+CREATE TABLE IF NOT EXISTS exercise_sets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+  exercises TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS competitions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -135,6 +141,16 @@ function addNumbers(db) {
   }
 }
 
+/** Runs once. There used to be a single default list, kept in settings. It becomes the set f2b, with the admin's changes. */
+function addFirstSet(db) {
+  if (db.prepare("SELECT 1 FROM settings WHERE key = 'first_set'").get()) return; // also if the set was deleted since
+  const saved = db.prepare("SELECT value FROM settings WHERE key = 'default_exercises'").pluck().get();
+  db.transaction(() => {
+    db.prepare("INSERT INTO exercise_sets (name, exercises) VALUES ('f2b', ?)").run(saved ?? JSON.stringify(DEFAULT_EXERCISES.map(([name, k]) => ({ name, k }))));
+    db.prepare("INSERT INTO settings VALUES ('first_set', '1')").run();
+  })();
+}
+
 export function openDb(file) {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
   const db = new Database(file);
@@ -143,6 +159,7 @@ export function openDb(file) {
   db.exec(SCHEMA);
   addNumbers(db);
   moveOldPages(db);
+  addFirstSet(db);
   return db;
 }
 
@@ -163,12 +180,9 @@ export function newPin(db) {
 export const listOf = (db, table, competitionId) =>
   db.prepare(`SELECT id, name, number FROM ${table} WHERE competition_id = ? ORDER BY number`).all(competitionId);
 
-export function defaultExercises(db) {
-  const saved = db.prepare("SELECT value FROM settings WHERE key = 'default_exercises'").pluck().get();
-  return saved ? JSON.parse(saved) : DEFAULT_EXERCISES.map(([name, k]) => ({ name, k }));
-}
-export const setDefaultExercises = (db, list) =>
-  db.prepare("INSERT OR REPLACE INTO settings VALUES ('default_exercises', ?)").run(JSON.stringify(list));
+const readSet = (row) => row && { ...row, exercises: JSON.parse(row.exercises) };
+export const exerciseSets = (db) => db.prepare('SELECT id, name, exercises FROM exercise_sets ORDER BY id').all().map(readSet);
+export const exerciseSet = (db, id) => readSet(db.prepare('SELECT id, name, exercises FROM exercise_sets WHERE id = ?').get(id));
 
 /** How many numbers the page with circles has room for. */
 export const MAX_PEOPLE = { judges: 10, competitors: 99 };

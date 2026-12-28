@@ -50,18 +50,21 @@ function detailFields(c) {
 }
 const detailValues = (f) => ({ name: f.name.value, location: f.location.value, date: f.date.value, rounds: Number(f.rounds.value) });
 
-function createForm() {
+const countOf = (n) => (n === 1 ? 'תרגיל אחד' : `${n} תרגילים`);
+function createForm(sets) {
   const f = detailFields({});
+  const set = h('select', { required: true }, h('option', { value: '' }, 'בחירה…'),
+    sets.map((s) => h('option', { value: s.id }, `${s.name} (${countOf(s.exercises.length)})`)), h('option', { value: 'none' }, 'ללא תרגילים'));
   const judges = h('textarea', { rows: 4, placeholder: 'שם אחד בכל שורה' });
   const competitors = h('textarea', { rows: 8, placeholder: 'שם אחד בכל שורה' });
   show(hero(h('a', { href: '#', class: 'back' }, 'כל התחרויות'), h('h1', {}, 'תחרות חדשה')),
     h('form', { class: 'card grid', onsubmit: act(async () => {
-      const c = await api('POST', '/admin/competitions', { ...detailValues(f), judges: lines(judges.value), competitors: lines(competitors.value) });
-      location.hash = `#c/${c.id}/setup`;
+      const c = await api('POST', '/admin/competitions', { ...detailValues(f), exerciseSet: set.value, judges: lines(judges.value), competitors: lines(competitors.value) });
+      location.hash = `#c/${c.id}/${c.exercises.length ? 'setup' : 'exercises'}`;
     }) },
-    field('שם', f.name), field('מקום', f.location), field('תאריך', f.date), field('מספר סבבים', f.rounds),
+    field('שם', f.name), field('מקום', f.location), field('תאריך', f.date), field('מספר סבבים', f.rounds), h('div', { class: 'full' }, field('סדרת תרגילים', set)),
     field('שופטים', judges), field('מתחרים', competitors),
-    h('p', { class: 'muted full' }, 'תרגילי ברירת המחדל נוספים אוטומטית. אפשר לשנות אותם, וגם את כל השמות, אחר כך.'),
+    h('p', { class: 'muted full' }, 'את התרגילים, וגם את כל השמות, אפשר לשנות אחר כך. בלי תרגילים אי אפשר להדפיס דפים או להזין ציונים.'),
     h('button', { class: 'primary full' }, 'יצירת תחרות')));
 }
 
@@ -138,7 +141,8 @@ function exerciseEditor(list, { hint, edit, move, remove, add }) {
   const name = h('input', { required: true, maxlength: 80 });
   const k = h('input', { type: 'number', step: 'any', min: 0.1, max: 100, required: true });
   return h('div', { class: 'exercise-page' }, h('p', { class: 'card muted hint' }, hint),
-    h('section', { class: 'card list' }, h('ol', { class: 'rows exercises' }, list.map((e, i) => {
+    h('section', { class: 'card list' }, !list.length && h('p', { class: 'muted' }, 'אין עדיין תרגילים. אפשר להוסיף אותם בטופס "תרגיל חדש".'),
+      h('ol', { class: 'rows exercises' }, list.map((e, i) => {
       const n = h('input', { value: e.name, maxlength: 80, 'aria-label': `שם תרגיל ${i + 1}` });
       const f = h('input', { value: e.k, type: 'number', step: 'any', min: 0.1, max: 100, 'aria-label': `K של ${e.name}` });
       n.addEventListener('change', edit(i, () => ({ name: n.value })));
@@ -166,25 +170,56 @@ function exercises() {
   }));
 }
 
-/** The exercises every new competition starts with. */
-async function defaults() {
-  const draw = (list) => {
-    const save = (next, message) => act(async () => {
-      const wanted = next();
-      if (!wanted) return;
-      try { draw(await api('PUT', '/admin/default-exercises', { exercises: wanted })); } catch (err) { draw(list); throw err; }
+/** The exercise sets a new competition can start with: one is chosen at the top and edited below. */
+async function defaults(late, wanted) {
+  const sets = await api('GET', '/admin/exercise-sets');
+  if (late()) return;
+  const open = (id) => { const same = location.hash === `#defaults/${id}`; location.hash = `#defaults/${id}`; if (same) route(); };
+  const draw = (set) => {
+    if (set) sets.splice(sets.findIndex((s) => s.id === set.id), 1, set);
+    const save = (body, message) => act(async () => {
+      const next = body();
+      if (!next) return;
+      let saved;
+      try { saved = await api('PATCH', `/admin/exercise-sets/${set.id}`, next); } catch (err) { if (!late()) draw(set); throw err; }
+      if (late()) return;
+      draw(saved);
       toast(message);
     });
+    const edit = (next, message) => save(() => { const exercises = next(); return exercises && { exercises }; }, message);
+    const list = set?.exercises;
+    const pick = set && h('select', { onchange: () => open(pick.value) }, sets.map((s) => h('option', { value: s.id }, s.name)));
+    if (set) pick.value = set.id;
+    const name = h('input', { required: true, maxlength: 80 });
+    const from = h('select', {}, h('option', { value: '' }, 'רשימה ריקה'), sets.map((s) => h('option', { value: s.id }, `העתק של ${s.name}`)));
     show(hero(h('a', { href: '#', class: 'back' }, 'כל התחרויות'), h('h1', {}, 'תרגילי ברירת מחדל')),
-      exerciseEditor(list, {
-        hint: `כל תחרות חדשה מתחילה עם התרגילים האלה. הניקוד המרבי הוא ${maxScore(list)}. שינוי כאן לא משפיע על תחרויות קיימות.`,
-        edit: (i, body) => save(() => list.map((e, n) => (n === i ? { ...e, ...body() } : e)), 'נשמר'),
-        move: (i, by) => save(() => { const next = [...list]; next.splice(i + by, 0, ...next.splice(i, 1)); return next; }, 'נשמר'),
-        remove: (i) => save(() => confirm(`להסיר את ${list[i].name} מרשימת ברירת המחדל?`) && list.filter((_, n) => n !== i), 'התרגיל הוסר'),
-        add: (body) => save(() => [...list, body()], 'התרגיל נוסף'),
+      h('section', { class: 'card sets' },
+        set ? h('div', { class: 'set-bar' }, field('סדרת תרגילים', pick), h('div', { class: 'actions' },
+          h('button', { onclick: save(() => { const next = prompt('שם חדש לסדרה', set.name); return next && { name: next }; }, 'השם נשמר') }, 'שינוי שם'),
+          h('button', { class: 'link danger', onclick: act(async () => {
+            if (!confirm(`למחוק את הסדרה ${set.name}? תחרויות קיימות לא ישתנו.`)) return;
+            await api('DELETE', `/admin/exercise-sets/${set.id}`);
+            toast('הסדרה נמחקה');
+            location.hash = '#defaults';
+            if (!wanted) route();
+          }) }, 'מחיקת הסדרה')))
+          : h('p', {}, 'אין עדיין סדרות תרגילים. אפשר ליצור אחת כאן.'),
+        h('details', { open: !set }, h('summary', {}, 'סדרה חדשה'),
+          h('form', { class: 'grid', onsubmit: act(async () => {
+            const exercises = sets.find((s) => s.id === Number(from.value))?.exercises ?? [];
+            const made = await api('POST', '/admin/exercise-sets', { name: name.value, exercises });
+            toast('הסדרה נוצרה');
+            open(made.id);
+          }) }, field('שם הסדרה', name), field('להתחיל עם', from), h('div', { class: 'full' }, h('button', { class: 'primary' }, 'יצירת הסדרה'))))),
+      set && exerciseEditor(list, {
+        hint: `ביצירת תחרות בוחרים אחת מהסדרות, והתרגילים שלה מועתקים לתחרות. הניקוד המרבי בסדרה הזאת הוא ${maxScore(list)}. שינוי כאן לא משפיע על תחרויות קיימות.`,
+        edit: (i, body) => edit(() => list.map((e, n) => (n === i ? { ...e, ...body() } : e)), 'נשמר'),
+        move: (i, by) => edit(() => { const next = [...list]; next.splice(i + by, 0, ...next.splice(i, 1)); return next; }, 'נשמר'),
+        remove: (i) => edit(() => confirm(`להסיר את ${list[i].name} מהסדרה ${set.name}?`) && list.filter((_, n) => n !== i), 'התרגיל הוסר'),
+        add: (body) => edit(() => [...list, body()], 'התרגיל נוסף'),
       }));
   };
-  draw(await api('GET', '/admin/default-exercises'));
+  draw(sets.find((s) => s.id === wanted) ?? sets[0]);
 }
 
 function print() {
@@ -386,6 +421,7 @@ function sheetFields(s) {
 }
 
 function manual() {
+  if (!comp.exercises.length) return frame('scans', h('p', { class: 'card empty' }, 'יש להוסיף תרגילים קודם.'));
   const fields = sheetFields({ date: comp.date, problems: [], read: null,
     marks: comp.exercises.map((e) => ({ exerciseId: e.id, name: e.name, k: e.k, mark: null })) });
   const [who, marks, total] = fields.nodes;
@@ -460,8 +496,13 @@ async function route() {
   const late = () => mine !== visit;
   try {
     const [, id, tab, sub] = /^#c\/(\d+)\/(\w+)(?:\/(\d+))?/.exec(location.hash) ?? [];
-    if (location.hash === '#defaults') return await defaults();
-    if (!id) return location.hash === '#new' ? (await api('GET', '/admin/competitions'), createForm()) : await home();
+    const defaultsPage = /^#defaults(?:\/(\d+))?$/.exec(location.hash);
+    if (defaultsPage) return await defaults(late, Number(defaultsPage[1]));
+    if (location.hash === '#new') {
+      const sets = await api('GET', '/admin/exercise-sets');
+      return late() ? undefined : createForm(sets);
+    }
+    if (!id) return await home();
     const opened = await api('GET', `/admin/competitions/${id}`);
     if (late()) return;
     comp = opened;

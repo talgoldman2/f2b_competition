@@ -65,7 +65,7 @@ HTTPS is also what lets Android install the app on the home screen. On iPhone us
 - While live, only rounds with a published score are used. After finishing, a round without one counts as 0.
 - Equal scores share a place.
 
-The rules are in `server/scoring.js`. The exercises for new competitions are edited in **Admin > Default exercises** (the built-in list is in `server/db.js`).
+The rules are in `server/scoring.js`. A new competition starts with a copy of an exercise set, chosen when it is created. The sets are edited in **Admin > Default exercises** (the built-in one, f2b, is in `server/db.js`).
 The reader for circles is `server/circles.js`.
 Scores are always calculated from the stored marks, so changing an exercise or K updates every result.
 

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import sharp from 'sharp';
 import { createAuth, createLimiter } from './auth.js';
-import { MAX_PEOPLE, activeExercises, addPerson, blankPageId, defaultExercises, getSecret, incompleteFlights, listOf, newPin, readyPageId, results, setDefaultExercises } from './db.js';
+import { MAX_PEOPLE, activeExercises, addPerson, blankPageId, exerciseSet, exerciseSets, getSecret, incompleteFlights, listOf, newPin, readyPageId, results } from './db.js';
 import { circleSheetPdf, numbersPdf, pagesPdf, resultsPdf, scoreSheetPdf } from './pdf.js';
 import { createSheets, isDate } from './sheets.js';
 import { writeZip } from './zip.js';
@@ -172,15 +172,32 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
   });
   const done = (req, res) => { changed(req.competition.id); res.json(details(req.competition.id)); };
 
-  // The list for new competitions. Competitions that already exist keep their own exercises.
-  admin.get('/default-exercises', (req, res) => res.json(defaultExercises(db)));
-  admin.put('/default-exercises', (req, res) => {
-    const list = req.body?.exercises;
-    if (!Array.isArray(list) || !list.length) throw bad('יש להשאיר לפחות תרגיל אחד.');
+  // Exercise sets for new competitions. Competitions that already exist keep their own exercises.
+  const setList = (list) => {
+    if (!Array.isArray(list)) throw bad('רשימת התרגילים לא תקינה.');
     if (list.length > MAX_EXERCISES) throw bad(`בדף יש מקום לכל היותר ל-${MAX_EXERCISES} תרגילים.`);
-    const unique = names(list.map((e) => e?.name), 'שם התרגיל');
-    setDefaultExercises(db, unique.map((name, i) => ({ name, k: factor(list[i].k) })));
-    res.json(defaultExercises(db));
+    return JSON.stringify(names(list.map((e) => e?.name), 'שם התרגיל').map((name, i) => ({ name, k: factor(list[i].k) })));
+  };
+  const setName = (name, save) => unique(() => save(text(name, 'שם הסדרה')), 'כבר יש סדרה בשם הזה.');
+  admin.param('set', (req, res, next, id) => {
+    req.set = exerciseSet(db, Number(id));
+    next(req.set ? undefined : new HttpError(404, 'סדרת התרגילים לא נמצאה.'));
+  });
+  admin.get('/exercise-sets', (req, res) => res.json(exerciseSets(db)));
+  admin.post('/exercise-sets', (req, res) => {
+    const list = setList(req.body?.exercises ?? []);
+    const { lastInsertRowid } = setName(req.body?.name, (name) => db.prepare('INSERT INTO exercise_sets (name, exercises) VALUES (?, ?)').run(name, list));
+    res.status(201).json(exerciseSet(db, lastInsertRowid));
+  });
+  admin.patch('/exercise-sets/:set', (req, res) => {
+    const b = { ...req.set, ...req.body };
+    const list = setList(b.exercises);
+    setName(b.name, (name) => db.prepare('UPDATE exercise_sets SET name = ?, exercises = ? WHERE id = ?').run(name, list, req.set.id));
+    res.json(exerciseSet(db, req.set.id));
+  });
+  admin.delete('/exercise-sets/:set', (req, res) => {
+    db.prepare('DELETE FROM exercise_sets WHERE id = ?').run(req.set.id);
+    res.json({});
   });
 
   const base = '/competitions';
@@ -195,6 +212,10 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
     if (!isDate(b.date)) throw bad('שדה חובה: תאריך.');
     const rounds = whole(b.rounds, 'מספר סבבים', 1, 6);
     const people = { judges: names(b.judges ?? [], 'שופטים'), competitors: names(b.competitors ?? [], 'מתחרים') };
+    // Always an explicit choice: the id of a set, or 'none'.
+    if (!b.exerciseSet) throw bad('יש לבחור סדרת תרגילים.');
+    const starting = b.exerciseSet === 'none' ? [] : exerciseSet(db, Number(b.exerciseSet))?.exercises;
+    if (!starting) throw bad('סדרת התרגילים לא נמצאה. יש לבחור סדרה אחרת.');
     const id = db.transaction(() => {
       const cid = db.prepare('INSERT INTO competitions (name, location, date, rounds, pin) VALUES (?, ?, ?, ?, ?)')
         .run(name, location, b.date, rounds, newPin(db)).lastInsertRowid;
@@ -202,7 +223,7 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
         addPeople(table, cid, people[table], (n) => `"${n}" מופיע פעמיים.`);
       }
       const addExercise = db.prepare('INSERT INTO exercises (competition_id, name, k, position) VALUES (?, ?, ?, ?)');
-      defaultExercises(db).forEach((e, i) => addExercise.run(cid, e.name, e.k, i + 1));
+      starting.forEach((e, i) => addExercise.run(cid, e.name, e.k, i + 1));
       return Number(cid);
     })();
     res.status(201).json(details(id));

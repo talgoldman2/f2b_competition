@@ -1,11 +1,13 @@
 import { crc32 } from 'node:zlib';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test, { after, before } from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
 import { createApp } from '../server/app.js';
-import { blankPageId, openDb, printedPage, readyPageId } from '../server/db.js';
+import { blankPageId, exerciseSets, openDb, printedPage, readyPageId } from '../server/db.js';
 import { createReader } from '../server/reader.js';
 import { fromCircles } from '../server/sheets.js';
 import { photo } from './photo.js';
@@ -53,20 +55,20 @@ before(async () => {
 });
 after(() => { server.closeAllConnections(); server.close(); });
 
-let c;
+let c, set; // set: the exercise set most tests use
 test('admin area needs the password', async () => {
   assert.equal((await call('admin', 'GET', '/api/admin/competitions')).status, 401);
   assert.equal((await call('admin', 'POST', '/api/admin/login', { password: 'no' })).status, 401);
   assert.equal((await call('admin', 'POST', '/api/admin/login', { password: 'test-admin' })).status, 200);
-  const builtIn = (await call('admin', 'GET', '/api/admin/default-exercises')).body;
-  assert.deepEqual([builtIn.length, builtIn.reduce((s, e) => s + e.k, 0)], [16, 131]);
-  const put = (exercises) => call('admin', 'PUT', '/api/admin/default-exercises', { exercises });
-  assert.equal((await put([])).status, 400);
+  const [f2b, ...others] = (await call('admin', 'GET', '/api/admin/exercise-sets')).body;
+  assert.deepEqual([f2b.name, others.length, f2b.exercises.length, f2b.exercises.reduce((s, e) => s + e.k, 0)], ['f2b', 0, 16, 131]);
+  set = f2b.id;
+  const put = (exercises) => call('admin', 'PATCH', `/api/admin/exercise-sets/${set}`, { exercises });
   assert.equal((await put([{ name: 'A', k: 1 }, { name: 'a', k: 1 }])).status, 400);
   assert.equal((await put([{ name: 'A', k: 0 }])).status, 400);
   // The other tests use 15 exercises with a K sum of 130, like the picture of the page with circles.
-  assert.equal((await put(builtIn.slice(1))).status, 200);
-  const r = await call('admin', 'POST', '/api/admin/competitions', {
+  assert.equal((await put(f2b.exercises.slice(1))).status, 200);
+  const r = await call('admin', 'POST', '/api/admin/competitions', { exerciseSet: set,
     name: 'Cup', location: 'Field', date: '2026-12-25', rounds: 3, judges: ['Ann', 'Bob'], competitors: ['Zed', 'דנה כהן'],
   });
   assert.equal(r.status, 201);
@@ -189,7 +191,7 @@ test('admin types results in without a photo', async () => {
   assert.deepEqual(row.rounds[1], { score: null, judges: 1 });
 });
 test('typed results can be exported, and the judging export goes by competitor, judge and round', async () => {
-  const n = (await call('admin', 'POST', '/api/admin/competitions', { name: 'Typed', location: '', date: '2026-12-25', rounds: 3, judges: ['Ann', 'Bob'], competitors: ['Dan', 'Eve'] })).body;
+  const n = (await call('admin', 'POST', '/api/admin/competitions', { exerciseSet: set, name: 'Typed', location: '', date: '2026-12-25', rounds: 3, judges: ['Ann', 'Bob'], competitors: ['Dan', 'Eve'] })).body;
   const url = `/api/admin/competitions/${n.id}`;
   const pages = async (file) => (await call('admin', 'GET', `${url}/${file}`)).body.toString('latin1').match(/\/Type \/Page\b/g).length;
   assert.equal((await call('admin', 'GET', `${url}/judging.pdf`)).status, 404);
@@ -244,7 +246,7 @@ test('exercises, people and PIN rules', async () => {
 });
 test('a page with circles is read without AI', async () => {
   nextRead = new Error('the AI reader must not be used');
-  const n = (await call('admin', 'POST', '/api/admin/competitions', {
+  const n = (await call('admin', 'POST', '/api/admin/competitions', { exerciseSet: set,
     name: 'Circles', location: '', date: '2026-12-25', rounds: 3, judges: ['Ann', 'Bob'], competitors: ['Zed', 'Dan'],
   })).body;
   assert.deepEqual(n.competitors.map((p) => p.number), [1, 2]);
@@ -318,7 +320,7 @@ test('a page with circles is read without AI', async () => {
   const wrong = await send({ ...answers, competitor: 40, extra: [[4, 2]] });
   assert.equal(wrong.problems.length, 2);
   // The same ready page in another competition is refused.
-  const m = (await call('admin', 'POST', '/api/admin/competitions', {
+  const m = (await call('admin', 'POST', '/api/admin/competitions', { exerciseSet: set,
     name: 'Second', location: '', date: '2026-12-25', rounds: 3, judges: ['Eve'], competitors: ['Kim', 'Lee'],
   })).body;
   await call('judge', 'POST', '/api/judge/login', { pin: m.pin });
@@ -335,7 +337,7 @@ test('a page with circles is read without AI', async () => {
   assert.equal((await call('admin', 'DELETE', `/api/admin/competitions/${m.id}`)).status, 200);
 });
 test('blank pages fit every competition', async () => {
-  const make = async (name) => (await call('admin', 'POST', '/api/admin/competitions', { name, location: '', date: '2026-12-25', rounds: 1, judges: ['J'], competitors: ['P'] })).body;
+  const make = async (name) => (await call('admin', 'POST', '/api/admin/competitions', { exerciseSet: set, name, location: '', date: '2026-12-25', rounds: 1, judges: ['J'], competitors: ['P'] })).body;
   const [a, b] = [await make('A'), await make('B')];
   const ids = (x) => x.exercises.map((e) => e.id);
   const code = blankPageId(db, a.exercises);
@@ -365,8 +367,8 @@ test('blank pages fit every competition', async () => {
 });
 test('a ready page that no longer fits the competition says what is different', async () => {
   const url = (rest = '') => `/api/admin/competitions/${x.id}${rest}`;
-  const x = (await call('admin', 'POST', '/api/admin/competitions', { name: 'X', location: '', date: '2027-01-01', rounds: 1, judges: ['Ann', 'Bob'], competitors: ['Zed', 'Dan'] })).body;
-  const y = (await call('admin', 'POST', '/api/admin/competitions', { name: 'Y', location: '', date: '2027-01-01', rounds: 1, judges: ['Ann'], competitors: ['Zed'] })).body;
+  const x = (await call('admin', 'POST', '/api/admin/competitions', { exerciseSet: set, name: 'X', location: '', date: '2027-01-01', rounds: 1, judges: ['Ann', 'Bob'], competitors: ['Zed', 'Dan'] })).body;
+  const y = (await call('admin', 'POST', '/api/admin/competitions', { exerciseSet: set, name: 'Y', location: '', date: '2027-01-01', rounds: 1, judges: ['Ann'], competitors: ['Zed'] })).body;
   const code = readyPageId(db, x.id);
   assert.equal(readyPageId(db, x.id), code);
   assert.deepEqual(printedPage(db, x.id, code).notes, []);
@@ -404,6 +406,52 @@ test('PDF is one page', async () => {
   const { body } = await call('admin', 'GET', `/api/admin/competitions/${c.id}/score-sheet.pdf`);
   assert.equal(body.subarray(0, 5).toString(), '%PDF-');
   assert.equal(body.toString('latin1').match(/\/Type \/Page\b/g).length, 1);
+});
+test('exercise sets: a new competition must choose one, or none', async () => {
+  const sets = '/api/admin/exercise-sets';
+  assert.equal((await call('judge', 'GET', sets)).status, 401);
+  const made = await call('admin', 'POST', sets, { name: 'Beginners', exercises: [{ name: 'Loop', k: 2 }] });
+  assert.equal(made.status, 201);
+  assert.equal((await call('admin', 'POST', sets, { name: 'beginners' })).status, 409);
+  assert.equal((await call('admin', 'POST', sets, { name: ' ' })).status, 400);
+  const own = `${sets}/${made.body.id}`;
+  assert.equal((await call('admin', 'PATCH', own, { name: 'F2B' })).status, 409);
+  assert.deepEqual((await call('admin', 'PATCH', own, { name: 'Junior' })).body, { id: made.body.id, name: 'Junior', exercises: [{ name: 'Loop', k: 2 }] });
+
+  const start = (exerciseSet) => call('admin', 'POST', '/api/admin/competitions', { exerciseSet, name: 'S', location: '', date: '2027-01-01', rounds: 1, judges: ['J'], competitors: ['P'] });
+  const before = (await call('admin', 'GET', '/api/admin/competitions')).body.length;
+  for (const wrong of [undefined, '', 'x', 99999]) assert.equal((await start(wrong)).status, 400);
+  assert.equal((await call('admin', 'GET', '/api/admin/competitions')).body.length, before);
+  const junior = (await start(String(made.body.id))).body;
+  assert.deepEqual(junior.exercises.map((e) => [e.name, e.k]), [['Loop', 2]]);
+  const none = (await start('none')).body;
+  assert.deepEqual(none.exercises, []);
+  // Without exercises a page would be approved with a score of 0.
+  const page = { judgeId: none.judges[0].id, competitorId: none.competitors[0].id, round: 1, date: '2027-01-01', marks: {} };
+  assert.equal((await call('admin', 'POST', `/api/admin/competitions/${none.id}/sheets`, page)).status, 400);
+  assert.equal((await call('admin', 'GET', `/api/admin/competitions/${none.id}/circles.pdf`)).status, 400);
+  assert.equal((await call('admin', 'GET', `/api/results/${none.id}`)).status, 200);
+
+  // Changing or deleting a set leaves its competitions as they are.
+  assert.equal((await call('admin', 'DELETE', own)).status, 200);
+  assert.equal((await call('admin', 'GET', own)).status, 404);
+  assert.equal((await call('admin', 'GET', `/api/admin/competitions/${junior.id}`)).body.exercises.length, 1);
+  for (const x of [junior, none]) await call('admin', 'DELETE', `/api/admin/competitions/${x.id}`);
+});
+test('the old default list becomes the set f2b, once', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'f2b-')), 'old.db');
+  let db = openDb(file);
+  const mine = [{ name: 'Mine', k: 3 }];
+  db.exec("DROP TABLE exercise_sets; DELETE FROM settings WHERE key = 'first_set'");
+  db.prepare("INSERT INTO settings VALUES ('default_exercises', ?)").run(JSON.stringify(mine));
+  db.close();
+  db = openDb(file);
+  assert.deepEqual(exerciseSets(db).map((s) => [s.name, s.exercises]), [['f2b', mine]]);
+  db.exec('DELETE FROM exercise_sets');
+  db.close();
+  db = openDb(file);
+  assert.deepEqual(exerciseSets(db), []); // a deleted set stays deleted
+  db.close();
 });
 test('a competition with pages can be deleted', async () => {
   assert.equal((await call('admin', 'DELETE', `/api/admin/competitions/${c.id}`)).status, 200);

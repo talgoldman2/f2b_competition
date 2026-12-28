@@ -206,6 +206,7 @@ export function createSheets({ db, readPage, onChange }) {
         judgeId: Number(input.judgeId), competitorId: Number(input.competitorId),
         round: Number(input.round), date: input.date, marks: {},
       };
+      if (!exercises.length) return { error: 'יש להוסיף תרגילים לתחרות קודם.' };
       if (!judges.some((j) => j.id === v.judgeId)) return { error: 'יש לבחור שופט.' };
       if (!competitors.some((p) => p.id === v.competitorId)) return { error: 'יש לבחור מתחרה.' };
       if (!Number.isInteger(v.round) || v.round < 1 || v.round > competition.rounds) return { error: 'יש לבחור סבב.' };
