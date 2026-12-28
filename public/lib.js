@@ -13,6 +13,14 @@ export function h(tag, props = {}, ...children) {
 export const main = document.getElementById('main');
 export const show = (...nodes) => main.replaceChildren(...nodes.flat().filter(Boolean));
 
+/** Whether this person asked their device for less motion. */
+export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Moves an element in from (x, y) pixels away. For something new on the page, not for what is drawn again on a timer. */
+export function enter(el, x = 0, y = 10, duration = 260) {
+  if (calm()) return;
+  el.animate([{ opacity: 0, transform: `translate(${x}px, ${y}px)` }, {}], { duration, easing: 'cubic-bezier(.2, .8, .3, 1)' });
+}
+
 export async function api(method, path, body, type) {
   let res;
   try {

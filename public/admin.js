@@ -1,4 +1,4 @@
-import { api, h, hero, joined, passwordForm, pressed, show, showDate, showScore, toast } from './lib.js';
+import { api, enter, h, hero, joined, main, passwordForm, pressed, show, showDate, showScore, toast } from './lib.js';
 import { createUploader } from './upload.js';
 
 let comp = null;
@@ -625,5 +625,11 @@ async function route() {
     else show(h('div', { class: 'card empty' }, h('p', {}, err.message), h('button', { onclick: route }, 'ניסיון נוסף')));
   }
 }
-addEventListener('hashchange', () => { scrollTo(0, 0); route(); });
+addEventListener('hashchange', async () => {
+  scrollTo(0, 0);
+  const mine = visit + 1;
+  await route();
+  if (mine !== visit) return;
+  for (const el of main.children) if (!el.matches('.hero')) enter(el); // only when moving to another page, not on the timer
+});
 route();

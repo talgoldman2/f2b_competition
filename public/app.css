@@ -107,8 +107,10 @@ button, .button, .tabs a, .comps .card, .pick, .pick-all, .filters label, summar
 .block span { font-weight: 600; font-size: clamp(1rem, 4.2vw, 1.3rem); }
 .b1 { background: linear-gradient(#ffdc7a, #efa91b); } .b2 { background: linear-gradient(#eef3f7, #aebccb); color: var(--ink); } .b3 { background: linear-gradient(#f0c39b, #c98650); }
 .s1 .block { height: 156px; } .s2 .block { height: 126px; } .s3 .block { height: 106px; }
-.rise .step { animation: rise .7s cubic-bezier(.2, .8, .3, 1); }
-@keyframes rise { 0% { transform: translateY(18px); } }
+.rise .step { animation: rise .7s cubic-bezier(.2, .8, .3, 1) backwards; }
+/* Third, second, first. */
+.rise .s2 { animation-delay: .15s; } .rise .s1 { animation-delay: .3s; }
+@keyframes rise { 0% { transform: translateY(26px); opacity: 0; } }
 .hero:has(.podium) { overflow: clip; }
 
 .soon { text-align: center; color: var(--muted); }
@@ -156,7 +158,11 @@ button, .button, .tabs a, .comps .card, .pick, .pick-all, .filters label, summar
 .scan h2 { margin: 0; }
 .scan.good { border-inline-start-color: var(--good); } .scan.good h2 { color: var(--good); }
 .scan.bad { border-inline-start-color: var(--bad); } .scan.bad h2 { color: var(--bad); }
-.scan.busy h2 { animation: pulse 1.6s infinite; }
+.scan.busy h2 { display: flex; align-items: center; gap: .7rem; }
+/* A plane flies the lying eight while the page is being read. */
+.flying { flex: none; width: 60px; fill: none; stroke: #d3dde7; stroke-width: 4; }
+.flying path + path { stroke: var(--flight); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 16 84; animation: fly 2s linear infinite; }
+@keyframes fly { to { stroke-dashoffset: -100; } }
 .who { display: grid; }
 .who strong { font-size: 1.3rem; font-weight: 700; }
 .who span { color: var(--muted); }
@@ -378,7 +384,7 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
   .results .chosen span { margin-inline: -.4rem 0; padding-inline: .4rem; }
   .results td[data-round]::before { content: attr(data-round); display: block; font-size: .76rem; color: var(--muted); }
 }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
 
 /* No room for the artwork beside the title. */
 @media (max-width: 760px) {

@@ -1,11 +1,34 @@
-import { api, h, hero, joined, show, showDate, showScore } from './lib.js';
+import { api, calm, h, hero, joined, show, showDate, showScore } from './lib.js';
 
 let stream;
 const table = h('div', { class: 'board' });
 const stage = h('div');
 const title = h('div', { class: 'title' });
 let before = new Map(); // final scores already on screen, to light up the ones that change
+let shown = ''; // who stands on the podium, which rises again when that changes
+const top3 = (rows) => rows.filter((r) => r.place).slice(0, 3).map((r) => r.id).join();
 const status = h('span', { class: 'live' });
+
+/** When the order changes, every row slides from its old place to its new one, and a new score counts up to its value. */
+function move(rows, tops) {
+  if (calm()) return;
+  for (const r of rows) {
+    const row = table.querySelector(`[data-id="${r.id}"]`);
+    const by = tops.get(r.id) - row.getBoundingClientRect().top;
+    if (Math.abs(by) > 2) row.animate([{ transform: `translateY(${by}px)`, position: 'relative', zIndex: by > 0 ? 1 : 0 }, { position: 'relative', zIndex: by > 0 ? 1 : 0 }], // the one that climbs passes over the others
+      { duration: 700, easing: 'cubic-bezier(.3, .7, .2, 1)' });
+    const from = before.get(r.id);
+    if (from === undefined || r.final === null || from === r.final) continue;
+    const cell = row.querySelector('.final span');
+    const began = performance.now();
+    const count = (now) => {
+      const part = Math.min(1, Math.max(0, now - began) / 900);
+      cell.textContent = showScore(from + (r.final - from) * (1 - (1 - part) ** 3));
+      if (part < 1 && cell.isConnected) requestAnimationFrame(count);
+    };
+    requestAnimationFrame(count);
+  }
+}
 
 function render(data) {
   const { competition: c, rows, judgeCount, maxScore } = data;
@@ -15,14 +38,18 @@ function render(data) {
   const nth = Array.from({ length: c.rounds }, (_, i) => i + 1);
   const leader = rows[0]?.final;
   title.replaceChildren(h('h1', {}, h('bdi', {}, c.name)), h('p', { class: 'muted' }, joined(c.location, showDate(c.date), judgeCount === 1 ? 'שופט אחד' : `${judgeCount} שופטים`, `ניקוד מרבי ${maxScore}`)));
-  stage.replaceChildren(podium(rows, before.size === 0));
+  const order = top3(rows);
+  const podiumChanged = order !== shown;
+  shown = order;
+  stage.replaceChildren(podium(rows, podiumChanged));
+  const tops = new Map([...table.querySelectorAll('[data-id]')].map((row) => [Number(row.dataset.id), row.getBoundingClientRect().top]));
   table.replaceChildren(
     rows.length > 0 && leader === null ? h('p', { class: 'card soon' }, 'הניקוד של כל סבב יופיע כאן אחרי אישור הדפים של כל השופטים.') : '',
     rows.length === 0 ? h('p', { class: 'card empty' }, 'עדיין לא נוספו מתחרים.') :
     h('div', { class: 'scroll' }, h('table', { class: 'results' },
       h('thead', {}, h('tr', {}, h('th', {}, h('abbr', { title: 'מקום' }, '#')), h('th', { class: 'name' }, 'מתחרה'),
         nth.map((n) => h('th', { class: 'num' }, `סבב ${n}`)), h('th', { class: 'num' }, finished ? 'סופי' : 'ניקוד'))),
-      h('tbody', {}, rows.map((r) => h('tr', { class: [r.place && r.place <= 3 && `p${r.place}`, before.has(r.id) && before.get(r.id) !== r.final && 'changed'].filter(Boolean).join(' ') },
+      h('tbody', {}, rows.map((r) => h('tr', { 'data-id': r.id, class: [r.place && r.place <= 3 && `p${r.place}`, before.has(r.id) && before.get(r.id) !== r.final && 'changed'].filter(Boolean).join(' ') },
         h('td', { class: 'place' }, h('span', {}, r.place ?? '–')),
         h('td', { class: 'name' }, h('bdi', {}, r.name)),
         r.rounds.map((x, i) => {
@@ -39,6 +66,7 @@ function render(data) {
       : c.rounds === 2 ? 'הניקוד בכל סבב הוא ממוצע כל השופטים. הניקוד הסופי הוא ממוצע שני הסבבים.' : 'הניקוד הוא ממוצע כל השופטים.')
       + ' ציון של סבב מתפרסם רק אחרי אישור הדפים של כל השופטים.'),
   );
+  if (before.size) move(rows, tops);
   before = new Map(rows.map((r) => [r.id, r.final]));
 }
 
@@ -54,6 +82,7 @@ function podium(rows, first) {
 function open(id) {
   stream?.close();
   before = new Map();
+  shown = '';
   stage.replaceChildren();
   table.replaceChildren(h('p', { class: 'muted' }, 'טוען…'));
   history.replaceState(null, '', `?c=${id}`);

@@ -1,13 +1,24 @@
-import { api, h, hero, joined, passwordForm, show, showDate, toJpeg, toast } from './lib.js';
+import { api, enter, h, hero, joined, passwordForm, show, showDate, toJpeg, toast } from './lib.js';
 
 const list = h('div', { class: 'scans' });
 let retakeId = null;
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** The lying eight from the top of the page, with a plane flying along it while the page is being read. */
+function flying() {
+  const svg = document.querySelector('.brand svg').cloneNode(true);
+  svg.setAttribute('class', 'flying');
+  const plane = svg.querySelector('path').cloneNode();
+  plane.setAttribute('pathLength', 100);
+  svg.append(plane);
+  return svg;
+}
+
 async function scan(file, replaces) {
-  const box = h('article', { class: 'card scan busy' }, h('h2', {}, 'מכין את התמונה…'));
+  const box = h('article', { class: 'card scan busy' }, h('h2', {}, flying(), 'מכין את התמונה…'));
   list.prepend(box);
+  enter(box, 0, -14);
   let photo;
   const fail = (message, retry) => {
     box.className = 'card scan bad';
@@ -15,7 +26,7 @@ async function scan(file, replaces) {
   };
   const send = async () => {
     box.className = 'card scan busy';
-    box.replaceChildren(h('h2', {}, 'שולח את הדף…'));
+    box.replaceChildren(h('h2', {}, flying(), 'שולח את הדף…'));
     let id;
     try {
       ({ id } = await api('POST', `/judge/sheets${replaces ? `?replaces=${replaces}` : ''}`, photo, 'image/jpeg'));
@@ -23,7 +34,7 @@ async function scan(file, replaces) {
       if (err.status === 401) return start();
       return fail(err.message, send);
     }
-    box.replaceChildren(h('h2', {}, 'קורא את הדף…'), h('p', { class: 'muted' }, 'אפשר כבר לסרוק את הדף הבא.'));
+    box.replaceChildren(h('h2', {}, flying(), 'קורא את הדף…'), h('p', { class: 'muted' }, 'אפשר כבר לסרוק את הדף הבא.'));
     for (;;) {
       await wait(1500);
       try {
@@ -40,6 +51,7 @@ async function scan(file, replaces) {
 }
 
 function renderSheet(box, s) {
+  enter(box, 0, 0, 400);
   const approved = s.status === 'accepted';
   const clean = s.problems.length === 0;
   box.className = `card scan ${approved || clean ? 'good' : 'bad'}`;
