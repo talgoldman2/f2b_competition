@@ -9,6 +9,7 @@ const dejavu = join(dirname(createRequire(import.meta.url).resolve('dejavu-fonts
 const rubik = fileURLToPath(new URL('./fonts/', import.meta.url));
 // Everything is printed in black and white: no colours and no grey areas.
 const INK = '#000', EDGE = '#777', SOFT = '#333';
+const TITLE = 'תחרויות כבלים'; // on pages of a competition without the name of an exercise set
 const RTL = /[\u0590-\u08ff]/;
 const bidi = bidiFactory();
 /** The characters in the order they are drawn from left to right. PDFKit has no mixed-direction support. */
@@ -19,7 +20,7 @@ const SCRIPTS = [['hebrew', /[\u0590-\u05ff\u20aa]/], ['latin', /[\u0020-\u007e\
   ['latin-ext', /[\u0100-\u024f]/], ['cyrillic', /[\u0400-\u045f\u0490\u0491]/]];
 const scriptOf = (c) => SCRIPTS.find(([, test]) => test.test(c))?.[0] ?? 'other';
 
-/** Writes one line of text, made smaller until it fits. */
+/** Writes one line of text, made smaller until it fits. Returns where the text starts on the left. */
 function writer(doc) {
   return (text, x, y, width, { font = 'regular', size = 10, align = 'right', color = INK } = {}) => {
     const s = String(text);
@@ -36,12 +37,14 @@ function writer(doc) {
     doc.fontSize(size).fillColor(color);
     let total = measure();
     while (size > 5 && total > width) { doc.fontSize((size -= 0.5)); total = measure(); }
-    let at = x + { left: 0, center: 0.5, right: 1 }[align] * (width - total);
+    const start = x + { left: 0, center: 0.5, right: 1 }[align] * (width - total);
+    let at = start;
     for (const p of parts) {
       const w = widthOf(p); // also selects the font
       doc.text(p.text, at, y, { lineBreak: false });
       at += w;
     }
+    return start;
   };
 }
 
@@ -63,9 +66,8 @@ function drawPage(doc, exercises, setName) {
   const L = 42, W = doc.page.width - 84;
   const line = writer(doc);
 
-  line('דף שיפוט - תחרויות כבלים', L, 34, W, { font: 'bold', size: 20 });
+  line(setName || TITLE, L + 50, 34, W - 50, { font: 'bold', size: 20 });
   logo(doc, L, 38, 38);
-  if (setName) line(`סדרת תרגילים: ${setName}`, L + 50, 41, 190, { size: 11, align: 'left' });
   const field = (label, x, y, width) => box(doc, line, label, x, y, width, 46);
   const half = (W - 10) / 2;
   field('מתחרה', L + half - 50, 72, half + 60);
@@ -144,9 +146,12 @@ function drawCirclePage(doc, line, id, exercises, setName, flight, typed) {
     square(x, y, FINDER.module * 3, '#000');
   }
   if (!typed) codeBits(id).forEach((bit, i) => bit && doc.rect(CODE.x + i * CODE.cell, CODE.y, CODE.cell + 0.1, CODE.height).fill('#000'));
-  line('תחרויות כבלים', 455, 28, 80, { font: 'bold', size: 12.5 });
-  logo(doc, 432, 30.5, 19);
-  if (setName) line(`סדרת תרגילים: ${setName}`, 295, 45.5, 240, { size: 9 });
+  // The title is the exercise set. A long one goes on a line of its own, so that it never touches the code.
+  const title = setName || TITLE;
+  const long = title.length > 18;
+  const left = long ? 539 : line(title, 455, 28, 80, { font: 'bold', size: 12.5 });
+  if (long) line(title, 215, 44.5, 320, { font: 'bold', size: 10 });
+  logo(doc, left - 23, 30.5, 19);
   if (!typed) line(`דף ${id}`, 64, 30, 90, { size: 8, align: 'left', color: SOFT });
 
   // For people only. The app reads the circles below, not these.
