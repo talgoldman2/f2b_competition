@@ -459,11 +459,13 @@ async function resultsTab(late) {
         h('a', { class: 'button primary', href: `/api${url('/results.pdf')}`, target: '_blank' }, 'ייצוא תוצאות'))),
     nth.map((r) => table(`סבב ${r + 1}`, ['מתחרה', ...judges, 'ממוצע'], byNumber.map((p) => h('tr', {}, name(p),
       p.rounds[r].byJudge.map((s) => h('td', {}, s === null ? '–' : s.toFixed(1))), h('td', { class: 'sum' }, showScore(p.rounds[r].score)))))),
-    table('סיכום', ['מקום', 'מתחרה', ...nth.map((r) => `סבב ${r + 1}`), c.status === 'finished' ? 'תוצאה סופית' : 'תוצאה'], rows.map((p) => h('tr', {}, h('td', {}, p.place ?? '–'), name(p),
+    // The result is next to the name, so it is in view on a phone too, where the rounds scroll.
+    table('סיכום', ['מקום', 'מתחרה', c.status === 'finished' ? 'תוצאה סופית' : 'תוצאה', ...nth.map((r) => `סבב ${r + 1}`)], rows.map((p) => h('tr', {}, h('td', {}, p.place ?? '–'), name(p),
+      h('td', { class: 'sum' }, showScore(p.final)),
       p.rounds.map((x, i) => {
         const counted = p.counted.includes(i + 1);
         return h('td', {}, best && counted ? h('mark', { title: 'נבחר לחישוב' }, showScore(x.score ?? 0)) : showScore(x.score ?? (counted ? 0 : null)));
-      }), h('td', { class: 'sum' }, showScore(p.final)))),
+      }))),
     h('p', { class: 'muted note' }, best ? 'התוצאה היא ממוצע שני הסבבים הגבוהים. הסבבים שנבחרו לחישוב מודגשים.'
       : c.rounds === 2 ? 'התוצאה היא ממוצע שני הסבבים.' : 'התוצאה היא הניקוד של הסבב.'))));
 }
