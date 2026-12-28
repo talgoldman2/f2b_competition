@@ -554,8 +554,8 @@ async function scanDetail(id, late) {
   const list = [filtered(all), current(all)].find((some) => some.includes(s)) ?? [s];
   const at = list.indexOf(s);
   const step = (to, name, label) => (to
-    ? h('a', { class: `button ${name}`, href: `#c/${comp.id}/scan/${to.id}`, onclick: (e) => { if (edited && !confirm('השינויים בדף הזה לא נשמרו. לעבור לדף אחר בכל זאת?')) e.preventDefault(); } }, label)
-    : h('button', { type: 'button', class: name, disabled: true }, label));
+    ? h('a', { class: `button ${name}`, title: label, 'aria-label': label, href: `#c/${comp.id}/scan/${to.id}`, onclick: (e) => { if (edited && !confirm('השינויים בדף הזה לא נשמרו. לעבור לדף אחר בכל זאת?')) e.preventDefault(); } })
+    : h('button', { type: 'button', class: name, title: label, 'aria-label': label, disabled: true }));
   const original = `/api/admin/sheets/${s.id}/image`;
   const page = (turn) => `/api/admin/sheets/${s.id}/page${turn ? `?turn=${turn}` : ''}`;
   let turn = 0;
