@@ -59,12 +59,13 @@ function logo(doc, x, y, w) {
     .bezierCurveTo(x + w * 0.36, y - h * 0.1, x, y - h * 0.15, x, c).bezierCurveTo(x, y + h * 1.15, x + w * 0.36, y + h * 1.1, m, c).stroke();
 }
 
-function drawPage(doc, exercises) {
+function drawPage(doc, exercises, setName) {
   const L = 42, W = doc.page.width - 84;
   const line = writer(doc);
 
-  line('דף שיפוט F2B', L, 34, W, { font: 'bold', size: 20 });
+  line('דף שיפוט - תחרויות כבלים', L, 34, W, { font: 'bold', size: 20 });
   logo(doc, L, 38, 38);
+  if (setName) line(`סדרת תרגילים: ${setName}`, L + 50, 41, 190, { size: 11, align: 'left' });
   const field = (label, x, y, width) => box(doc, line, label, x, y, width, 46);
   const half = (W - 10) / 2;
   field('מתחרה', L + half - 50, 72, half + 60);
@@ -108,9 +109,9 @@ function newDoc(out, title, layout = 'portrait') {
 }
 
 /** The page for handwritten numbers, read by AI. */
-export function scoreSheetPdf(out, exercises) {
-  const doc = newDoc(out, 'דף שיפוט F2B');
-  drawPage(doc, exercises);
+export function scoreSheetPdf(out, exercises, setName) {
+  const doc = newDoc(out, 'דף שיפוט');
+  drawPage(doc, exercises, setName);
   doc.end();
 }
 
@@ -118,12 +119,12 @@ export function scoreSheetPdf(out, exercises) {
  * Pages with circles, read by the app itself. `id` is printed as a code and says which exercises are on them.
  * One page for every flight { judge, competitor, round, date }, or one general page without `flights`.
  */
-export function circleSheetPdf(out, id, exercises, flights = [null]) {
-  const doc = newDoc(out, 'דפי שיפוט F2B');
+export function circleSheetPdf(out, id, exercises, setName, flights = [null]) {
+  const doc = newDoc(out, 'דפי שיפוט');
   const line = writer(doc);
   flights.forEach((flight, i) => {
     if (i) doc.addPage();
-    drawCirclePage(doc, line, id, exercises, flight);
+    drawCirclePage(doc, line, id, exercises, setName, flight);
   });
   doc.end();
 }
@@ -132,7 +133,7 @@ export function circleSheetPdf(out, id, exercises, flights = [null]) {
  * With `typed` { marks, total } this shows results that were typed in: the same page with the marks filled in.
  * It has no corner marks and no code, so it can not be scanned as if a judge had filled it in.
  */
-function drawCirclePage(doc, line, id, exercises, flight, typed) {
+function drawCirclePage(doc, line, id, exercises, setName, flight, typed) {
   const g = geometry(exercises.length);
   const square = (x, y, size, color) => doc.rect(x - size / 2, y - size / 2, size, size).fill(color);
   if (typed) doc.lineWidth(1.2).strokeColor(INK).roundedRect(56, 24, 150, 26, 5).stroke();
@@ -143,8 +144,9 @@ function drawCirclePage(doc, line, id, exercises, flight, typed) {
     square(x, y, FINDER.module * 3, '#000');
   }
   if (!typed) codeBits(id).forEach((bit, i) => bit && doc.rect(CODE.x + i * CODE.cell, CODE.y, CODE.cell + 0.1, CODE.height).fill('#000'));
-  line('דף שיפוט F2B', 455, 27, 80, { font: 'bold', size: 12.5 });
+  line('תחרויות כבלים', 455, 28, 80, { font: 'bold', size: 12.5 });
   logo(doc, 432, 30.5, 19);
+  if (setName) line(`סדרת תרגילים: ${setName}`, 295, 45.5, 240, { size: 9 });
   if (!typed) line(`דף ${id}`, 64, 30, 90, { size: 8, align: 'left', color: SOFT });
 
   // For people only. The app reads the circles below, not these.
@@ -327,7 +329,7 @@ export async function pagesPdf(out, title, pages) {
     if (!first) doc.addPage();
     first = false;
     // A clean page has 10 points cut from each side (see clean.js), so this prints it in its real size.
-    if (typed) drawCirclePage(doc, line, null, typed.exercises, typed.flight, typed);
+    if (typed) drawCirclePage(doc, line, null, typed.exercises, typed.setName, typed.flight, typed);
     else doc.image(jpeg, 10, 10, { fit: [doc.page.width - 20, doc.page.height - 20], align: 'center', valign: 'center' });
     doc.outline.addItem(name);
   }

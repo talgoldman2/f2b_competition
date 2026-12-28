@@ -5,7 +5,7 @@ import { z } from 'zod';
 const MODEL = process.env.F2B_MODEL || 'claude-opus-5-6';
 
 const PageSchema = z.object({
-  is_score_sheet: z.boolean().describe('False if the photo does not show an F2B judge score sheet'),
+  is_score_sheet: z.boolean().describe('False if the photo does not show a printed judge score sheet'),
   judge_written: z.string().nullable().describe('Judge name exactly as it appears on the page'),
   judge_number: z.number().int().nullable().describe('Number of the matching judge in the list, or null'),
   competitor_written: z.string().nullable().describe('Competitor name exactly as it appears on the page'),
@@ -22,9 +22,9 @@ const PageSchema = z.object({
   ),
 });
 
-const SYSTEM = `You transcribe judges' score sheets from F2B control line aerobatics competitions. The photo shows one printed page with handwritten entries. Your transcription is used directly for the official result, so a value reported as unclear is fine, and a guessed value is not.
+const SYSTEM = `You transcribe judges' score sheets from control line model aircraft competitions. The photo shows one printed page with handwritten entries. Your transcription is used directly for the official result, so a value reported as unclear is fine, and a guessed value is not.
 
-- The page is usually in Hebrew and laid out right to left. The columns from right to left are: row number, exercise (תרגיל), K, and the handwritten mark (ציון) at the far left. The header fields are מתחרה (competitor), סבב (round), שופט (judge) and תאריך (date). Numbers and dates are still written left to right.
+- The page is usually in Hebrew and laid out right to left. The columns from right to left are: row number, exercise (תרגיל), K, and the handwritten mark (ציון) at the far left. The header fields are מתחרה (competitor), סבב (round), שופט (judge) and תאריך (date). סדרת תרגילים is only the printed name of the exercise list. Numbers and dates are still written left to right.
 - Match each exercise row by its printed name, not by its position. The page may have been printed before the exercise list changed. Return exactly one entry for every exercise in the list; use mark null if the page has no such row.
 - Marks are from 0 to 10 and can have a decimal part ("7.5", "7,5" and "7½" are all 7.5). Copy what is written. Never fill in, correct or average a mark. A blank box is null, not 0.
 - Do not confuse the printed K factor or row number with the handwritten mark.

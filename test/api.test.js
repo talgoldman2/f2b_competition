@@ -448,9 +448,11 @@ test('exercise sets: a new competition must choose one, or none', async () => {
   for (const wrong of [undefined, '', 'x', 99999]) assert.equal((await start(wrong)).status, 400);
   assert.equal((await call('admin', 'GET', '/api/admin/competitions')).body.length, before);
   const junior = (await start(String(made.body.id))).body;
+  assert.equal(junior.exercise_set, 'Junior');
+  assert.equal((await call('admin', 'PATCH', `/api/admin/competitions/${junior.id}`, { exercise_set: 'Mine' })).body.exercise_set, 'Mine');
   assert.deepEqual(junior.exercises.map((e) => [e.name, e.k]), [['Loop', 2]]);
   const none = (await start('none')).body;
-  assert.deepEqual(none.exercises, []);
+  assert.deepEqual([none.exercises, none.exercise_set], [[], '']);
   // Without exercises a page would be approved with a score of 0.
   const page = { judgeId: none.judges[0].id, competitorId: none.competitors[0].id, round: 1, date: '2027-01-01', marks: {} };
   assert.equal((await call('admin', 'POST', `/api/admin/competitions/${none.id}/sheets`, page)).status, 400);
@@ -467,11 +469,14 @@ test('the old default list becomes the set f2b, once', () => {
   const file = join(mkdtempSync(join(tmpdir(), 'f2b-')), 'old.db');
   let db = openDb(file);
   const mine = [{ name: 'Mine', k: 3 }];
-  db.exec("DROP TABLE exercise_sets; DELETE FROM settings WHERE key = 'first_set'");
+  const old = db.prepare("INSERT INTO competitions (name, date, rounds, pin) VALUES ('Old', '2026-01-01', 1, ?)");
+  for (const [pin, k] of [['0001', 3], ['0002', 4]]) db.prepare("INSERT INTO exercises (competition_id, name, k, position) VALUES (?, 'Mine', ?, 1)").run(old.run(pin).lastInsertRowid, k);
+  db.exec("ALTER TABLE competitions DROP COLUMN exercise_set; DROP TABLE exercise_sets; DELETE FROM settings WHERE key = 'first_set'");
   db.prepare("INSERT INTO settings VALUES ('default_exercises', ?)").run(JSON.stringify(mine));
   db.close();
   db = openDb(file);
   assert.deepEqual(exerciseSets(db).map((s) => [s.name, s.exercises]), [['f2b', mine]]);
+  assert.deepEqual(db.prepare('SELECT exercise_set FROM competitions ORDER BY id').pluck().all(), ['f2b', '']); // only if the exercises are the same
   db.exec('DELETE FROM exercise_sets');
   db.close();
   db = openDb(file);

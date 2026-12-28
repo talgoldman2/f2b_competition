@@ -151,6 +151,18 @@ function addFirstSet(db) {
   })();
 }
 
+/** The name of the exercise set, printed on the pages. Competitions from before it was kept get it if their exercises are exactly those of a set. */
+function addSetNames(db) {
+  if (db.pragma('table_info(competitions)').some((c) => c.name === 'exercise_set')) return;
+  db.transaction(() => {
+    db.exec("ALTER TABLE competitions ADD COLUMN exercise_set TEXT NOT NULL DEFAULT ''");
+    const same = (list) => JSON.stringify(list.map((e) => [e.name, e.k]));
+    const names = new Map(exerciseSets(db).filter((s) => s.exercises.length).map((s) => [same(s.exercises), s.name]));
+    const save = db.prepare('UPDATE competitions SET exercise_set = ? WHERE id = ?');
+    for (const id of db.prepare('SELECT id FROM competitions').pluck().all()) save.run(names.get(same(activeExercises(db, id))) ?? '', id);
+  })();
+}
+
 export function openDb(file) {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
   const db = new Database(file);
@@ -160,6 +172,7 @@ export function openDb(file) {
   addNumbers(db);
   moveOldPages(db);
   addFirstSet(db);
+  addSetNames(db);
   return db;
 }
 

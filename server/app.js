@@ -220,16 +220,16 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
     const people = { judges: names(b.judges ?? [], 'שופטים'), competitors: names(b.competitors ?? [], 'מתחרים') };
     // Always an explicit choice: the id of a set, or 'none'.
     if (!b.exerciseSet) throw bad('יש לבחור סדרת תרגילים.');
-    const starting = b.exerciseSet === 'none' ? [] : exerciseSet(db, Number(b.exerciseSet))?.exercises;
+    const starting = b.exerciseSet === 'none' ? { name: '', exercises: [] } : exerciseSet(db, Number(b.exerciseSet));
     if (!starting) throw bad('סדרת התרגילים לא נמצאה. יש לבחור סדרה אחרת.');
     const id = db.transaction(() => {
-      const cid = db.prepare('INSERT INTO competitions (name, location, date, rounds, pin) VALUES (?, ?, ?, ?, ?)')
-        .run(name, location, b.date, rounds, newPin(db)).lastInsertRowid;
+      const cid = db.prepare('INSERT INTO competitions (name, location, date, rounds, pin, exercise_set) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(name, location, b.date, rounds, newPin(db), starting.name).lastInsertRowid;
       for (const table of PEOPLE) {
         addPeople(table, cid, people[table], (n) => `"${n}" מופיע פעמיים.`);
       }
       const addExercise = db.prepare('INSERT INTO exercises (competition_id, name, k, position) VALUES (?, ?, ?, ?)');
-      starting.forEach((e, i) => addExercise.run(cid, e.name, e.k, i + 1));
+      starting.exercises.forEach((e, i) => addExercise.run(cid, e.name, e.k, i + 1));
       return Number(cid);
     })();
     res.status(201).json(details(id));
@@ -243,8 +243,8 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
     if (!['live', 'finished'].includes(b.status)) throw bad('מצב לא מוכר.');
     const last = db.prepare("SELECT MAX(round) FROM sheets WHERE competition_id = ? AND status = 'accepted'").pluck().get(c.id);
     if (last > b.rounds) throw conflict(`לסבב ${last} כבר יש ציונים. יש להסיר קודם את הדפים שלו.`);
-    db.prepare('UPDATE competitions SET name = ?, location = ?, date = ?, rounds = ?, status = ? WHERE id = ?')
-      .run(text(b.name, 'שם'), text(b.location, 'מקום', { required: false }), b.date, b.rounds, b.status, c.id);
+    db.prepare('UPDATE competitions SET name = ?, location = ?, date = ?, rounds = ?, status = ?, exercise_set = ? WHERE id = ?')
+      .run(text(b.name, 'שם'), text(b.location, 'מקום', { required: false }), b.date, b.rounds, b.status, text(b.exercise_set, 'שם סדרת התרגילים', { required: false }), c.id);
     done(req, res);
   });
   admin.delete(`${base}/:cid`, (req, res) => {
@@ -328,9 +328,9 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
     res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="f2b-${path}.pdf"` });
     draw(res, req.competition.id, exercises, req);
   });
-  pdf('circles', (res, cid, exercises) => circleSheetPdf(res, blankPageId(db, exercises), exercises));
+  pdf('circles', (res, cid, exercises) => circleSheetPdf(res, blankPageId(db, exercises), exercises, getCompetition(cid).exercise_set));
   // A ready page for every flight and judge. A pile for each judge, in the order it is used: round, then competitor.
-  pdf('flights', (res, cid, exercises, req) => circleSheetPdf(res, readyPageId(db, cid), exercises, req.flights), (req) => {
+  pdf('flights', (res, cid, exercises, req) => circleSheetPdf(res, readyPageId(db, cid), exercises, req.competition.exercise_set, req.flights), (req) => {
     const { id, rounds, date } = req.competition;
     const only = req.query.round ? whole(Number(req.query.round), 'סבב', 1, rounds) : null;
     // One judge or one competitor, or everyone.
@@ -378,6 +378,7 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
           exercises: s.marks.map((m) => ({ id: m.exerciseId, name: m.name, k: m.k })),
           marks: Object.fromEntries(s.marks.map((m) => [m.exerciseId, m.mark])),
           total: s.total,
+          setName: req.competition.exercise_set,
           flight: { judge: judges.find((j) => j.id === s.judgeId), competitor: competitors.find((p) => p.id === s.competitorId), round: s.round, date: s.date },
         },
         id: s.id, date: new Date(s.createdAt), name: title(s),
@@ -414,7 +415,7 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
       }
     })());
   });
-  pdf('score-sheet', (res, cid, exercises) => scoreSheetPdf(res, exercises));
+  pdf('score-sheet', (res, cid, exercises) => scoreSheetPdf(res, exercises, getCompetition(cid).exercise_set));
 
   admin.get(`${base}/:cid/sheets`, (req, res) => res.json(sheets.list(req.competition.id).map(sheets.view)));
   // Scans from the admin's computer. Like results typed in by hand, they can also be added to a finished competition.

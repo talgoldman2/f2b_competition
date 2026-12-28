@@ -179,6 +179,7 @@ function people(kind) {
 
 function setup() {
   const f = detailFields(comp);
+  const setName = h('input', { maxlength: 80, value: comp.exercise_set });
   const finished = comp.status === 'finished';
   const local = ['localhost', '127.0.0.1'].includes(location.hostname); // phones cannot open this address
   frame('setup',
@@ -188,8 +189,9 @@ function setup() {
       h('button', { onclick: change(setup, async () =>
         confirm('ליצור סיסמת שופטים חדשה? שופטים שכבר נכנסו יצטרכו להזין את הסיסמה החדשה.') && api('POST', url('/pin'), {}), 'נוצרה סיסמה חדשה') }, 'סיסמה חדשה')),
     h('div', { class: 'cols' }, people('judges'), people('competitors')),
-    h('form', { class: 'card grid', onsubmit: change(setup, () => api('PATCH', url(), detailValues(f)), 'נשמר') },
+    h('form', { class: 'card grid', onsubmit: change(setup, () => api('PATCH', url(), { ...detailValues(f), exercise_set: setName.value }), 'נשמר') },
       h('h2', { class: 'full' }, 'פרטים'), field('שם', f.name), field('מקום', f.location), field('תאריך', f.date), field('מספר סבבים', f.rounds),
+      field('שם סדרת התרגילים בדפים', setName),
       h('div', { class: 'full' }, h('button', {}, 'שמירת הפרטים'))),
     h('section', { class: 'card' }, h('h2', {}, finished ? 'התחרות הסתיימה' : 'סיום התחרות'),
       h('p', { class: 'muted' }, finished ? 'שופטים לא יכולים להוסיף דפים. סבב שלא הוטס נספר כ-0. כדי להוסיף דפים יש לפתוח את התחרות מחדש.'
