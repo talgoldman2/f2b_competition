@@ -30,7 +30,7 @@ function whole(value, label, min, max) {
   return value;
 }
 function factor(value) {
-  if (typeof value !== 'number' || !(value > 0 && value <= 100)) throw bad('K חייב להיות מספר גדול מ-0 ועד 100.');
+  if (typeof value !== 'number' || !(value > 0 && value <= 100)) throw bad('המקדם חייב להיות מספר גדול מ-0 ועד 100.');
   return value;
 }
 function names(value, label) {

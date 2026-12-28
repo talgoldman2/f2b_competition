@@ -217,16 +217,16 @@ function exerciseEditor(list, { hint, edit, move, remove, add }) {
     h('section', { class: 'card list' }, !list.length && h('p', { class: 'muted' }, 'אין עדיין תרגילים. אפשר להוסיף אותם בטופס "תרגיל חדש".'),
       h('ol', { class: 'rows exercises' }, list.map((e, i) => {
       const n = h('input', { value: e.name, maxlength: 80, 'aria-label': `שם תרגיל ${i + 1}` });
-      const f = h('input', { value: e.k, type: 'number', step: 'any', min: 0.1, max: 100, 'aria-label': `K של ${e.name}` });
+      const f = h('input', { value: e.k, type: 'number', step: 'any', min: 0.1, max: 100, 'aria-label': `מקדם של ${e.name}` });
       n.addEventListener('change', edit(i, () => ({ name: n.value })));
       f.addEventListener('change', edit(i, () => ({ k: Number(f.value) })));
-      return h('li', {}, n, h('span', { class: 'k' }, 'K', f),
+      return h('li', {}, n, h('span', { class: 'k' }, 'מקדם', f),
         h('button', { class: 'icon', disabled: i === 0, 'aria-label': `הזזת ${e.name} למעלה`, onclick: move(i, -1) }, '↑'),
         h('button', { class: 'icon', disabled: i === list.length - 1, 'aria-label': `הזזת ${e.name} למטה`, onclick: move(i, 1) }, '↓'),
         h('button', { class: 'link danger', 'aria-label': `הסרה: ${e.name}`, onclick: remove(i) }, 'הסרה'));
     }))),
     h('form', { class: 'card add', onsubmit: add(() => ({ name: name.value, k: Number(k.value) })) },
-      h('h2', {}, 'תרגיל חדש'), field('שם', name), field('K', k), h('button', {}, 'הוספה')));
+      h('h2', {}, 'תרגיל חדש'), field('שם', name), field('מקדם', k), h('button', {}, 'הוספה')));
 }
 const maxScore = (list) => Math.round(list.reduce((s, e) => s + e.k * 10, 0) * 100) / 100;
 
@@ -234,7 +234,7 @@ function exercises() {
   const list = comp.exercises;
   const patch = (i, body, message) => change(exercises, () => api('PATCH', url(`/exercises/${list[i].id}`), body()), message);
   frame('exercises', exerciseEditor(list, {
-    hint: `הניקוד לטיסה הוא סכום הציונים כפול K. הניקוד המרבי הוא ${maxScore(list)}. כל שינוי כאן מחשב מיד מחדש את כל התוצאות. תרגיל שנוסף אחרי טיסה נספר בה כ-0. אחרי שינוי יש להדפיס דפי שיפוט חדשים.`,
+    hint: `הניקוד לטיסה הוא סכום הציונים, כל ציון כפול המקדם של התרגיל. הניקוד המרבי הוא ${maxScore(list)}. כל שינוי כאן מחשב מיד מחדש את כל התוצאות. תרגיל שנוסף אחרי טיסה נספר בה כ-0. אחרי שינוי יש להדפיס דפי שיפוט חדשים.`,
     edit: (i, body) => patch(i, body, 'נשמר'),
     move: (i, by) => patch(i, () => ({ move: by })),
     remove: (i) => change(exercises, async () =>
@@ -516,7 +516,7 @@ function sheetFields(s) {
         h('div', {}, field('מתחרה', competitor), asRead(s.read?.competitor)), h('div', {}, field('שופט', judge), asRead(s.read?.judge)),
         h('div', {}, field('סבב', round), asRead(s.read?.round && String(s.read.round))), h('div', {}, field('תאריך', date), asRead(showDate(s.read?.date), circles ? (s.read.datePrinted ? 'מודפס בדף: ' : 'יום הסריקה: ') : undefined))),
       h('table', { class: 'marktable' },
-        h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'תרגיל'), h('th', {}, 'K'), s.read && h('th', {}, circles ? 'נקרא' : 'AI'), h('th', {}, 'ציון'))),
+        h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'תרגיל'), h('th', {}, 'מקדם'), s.read && h('th', {}, circles ? 'נקרא' : 'AI'), h('th', {}, 'ציון'))),
         h('tbody', {}, s.marks.map((m, i) => h('tr', {}, h('td', {}, i + 1), h('td', {}, m.name), h('td', {}, m.k),
           s.read && h('td', { class: m.read === null || m.read > 10 ? 'ai unsure' : m.unclear ? 'ai unsure maybe' : 'ai' }, m.read ?? '–', m.unclear && ' ?'), h('td', {}, inputs[i]))))),
       h('p', { class: 'total' }, total, h('small', {}, ' נקודות')),

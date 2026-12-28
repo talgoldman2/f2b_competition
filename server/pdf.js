@@ -88,7 +88,7 @@ function drawPage(doc, exercises, competition) {
     line(text, x[i] + 6, y + (h - size * 1.17) / 2, cols[i] - 12, { ...opt, size });
   };
   doc.roundedRect(L, top, W, headH, 5).fill(INK);
-  ['#', 'תרגיל', 'K', 'ציון (0 עד 10)'].forEach((t, i) =>
+  ['#', 'תרגיל', 'מקדם', 'ציון (0 עד 10)'].forEach((t, i) =>
     cell(t, i, top, headH, { font: 'bold', size: 10, color: '#fff', align: i > 1 ? 'center' : 'right' }));
   exercises.forEach((e, n) => {
     const y = top + headH + n * rowH;
@@ -197,7 +197,7 @@ function drawCirclePage(doc, line, id, exercises, competition, flight, typed) {
   doc.lineWidth(0.9).strokeColor(INK).roundedRect(56, 162, 483, end - 162, 6).stroke();
   doc.roundedRect(56, 162, 483, 20, 6).fill(INK);
   const head = (text, x, w, align = 'center') => line(text, x, 166.5, w, { font: 'bold', size: 9.5, align, color: '#fff' });
-  head('ציון', 68, 210); head('חצי +', 288, 34); head('K', 322, 24); head('תרגיל', 350, 163, 'right'); head('#', 516, 20);
+  head('ציון', 68, 210); head('חצי +', 288, 34); head('מקדם', 319, 30); head('תרגיל', 350, 163, 'right'); head('#', 516, 20);
   exercises.forEach((e, i) => {
     const { x: xs, y, r } = rows[i];
     const mark = typed?.marks[e.id] ?? null;
