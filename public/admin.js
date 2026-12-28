@@ -576,7 +576,6 @@ async function scanDetail(id, late) {
   const rotate = () => { turn = (turn + 1) % 4; full.href = picture.src = page(turn); };
   frame('scans',
     h('nav', { class: 'steps', 'aria-label': 'מעבר בין דפים' }, list.length > 1 && step(list[at - 1], 'before', 'הדף הקודם'),
-      h('a', { href: `#c/${comp.id}/scans`, class: 'back' }, 'חזרה לסריקות'),
       h('p', {}, h('strong', {}, h('bdi', {}, s.competitor ?? 'מתחרה לא ידוע')),
         h('span', { class: 'muted' }, s.round ? `סבב ${s.round}` : 'סבב לא ידוע'),
         h('span', { class: 'muted judge' }, 'שופט: ', h('bdi', {}, s.judge ?? 'לא ידוע')),
