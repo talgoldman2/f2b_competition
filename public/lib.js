@@ -72,10 +72,10 @@ export async function toJpeg(file, message) {
   }
 }
 export const showDate = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
-/** The blue area at the top of a page. */
+/** The top of a page: its title, and what belongs to it. */
 export const hero = (...nodes) => h('section', { class: 'hero' }, nodes);
-/** Joins parts with dots. Each part keeps its own text direction, so names and dates do not mix. */
-export const joined = (...parts) => parts.filter(Boolean).flatMap((p, i) => [i > 0 && ' · ', h('bdi', {}, p)]);
+/** Joins parts with commas. Each part keeps its own text direction, so names and dates do not mix. */
+export const joined = (...parts) => parts.filter(Boolean).flatMap((p, i) => [i > 0 && ', ', h('bdi', {}, p)]);
 export const showScore = (n) => (n === null ? '–' : n.toFixed(2));
 
 export function passwordForm({ title, hint, label, input, onSubmit }) {

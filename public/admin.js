@@ -183,7 +183,7 @@ function setup() {
   const finished = comp.status === 'finished';
   const local = ['localhost', '127.0.0.1'].includes(location.hostname); // phones cannot open this address
   frame('setup',
-    h('section', { class: 'card pinbox' }, h('div', {}, h('h2', {}, 'סיסמת שופטים'), h('output', {}, comp.pin),
+    h('section', { class: 'card pinbox' }, h('div', {}, h('h2', {}, 'סיסמת שופטים'), h('output', { 'aria-label': comp.pin }, [...comp.pin].map((digit) => h('span', {}, digit))),
       h('p', { class: 'muted' }, 'השופטים פותחים בטלפון את ', local ? 'כתובת ה-Wi-Fi שמוצגת בהפעלת השרת, בתוספת ' : '', h('b', { dir: 'ltr' }, local ? '/judge' : `${location.host}/judge`),
         ' ומזינים את 4 הספרות האלה.')),
       h('button', { onclick: change(setup, async () =>
@@ -468,7 +468,7 @@ async function resultsTab(late) {
         const counted = p.counted.includes(i + 1);
         return h('td', {}, best && counted ? h('mark', { title: 'נבחר לחישוב' }, showScore(x.score ?? 0)) : showScore(x.score ?? (counted ? 0 : null)));
       }), h('td', { class: 'sum' }, showScore(p.final)))),
-    h('p', { class: 'muted note' }, best ? 'התוצאה היא ממוצע שני הסבבים הגבוהים. הסבבים שנבחרו לחישוב מודגשים.'
+    h('p', { class: 'muted note' }, best ? 'התוצאה היא ממוצע שני הסבבים הגבוהים. ליד הסבבים שנבחרו לחישוב יש עיגול מלא.'
       : c.rounds === 2 ? 'התוצאה היא ממוצע שני הסבבים.' : 'התוצאה היא הניקוד של הסבב.'))));
 }
 

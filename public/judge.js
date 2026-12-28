@@ -89,7 +89,7 @@ function scanner(c) {
       : [h('button', { class: 'primary shoot', onclick: fresh(camera) },
           h('img', { src: '/page.svg', alt: '' }), 'סריקת דף'),
         h('button', { class: 'wide', onclick: fresh(gallery) }, 'בחירת תמונות'),
-        h('ul', { class: 'tips' }, [['1', 'דף אחד בכל תמונה'], ['2', 'משטח ישר, בלי צל חזק'], ['3', 'כל ארבע הפינות בתמונה']].map(([n, tip]) => h('li', {}, h('b', {}, n), tip)))],
+        h('ul', { class: 'tips' }, ['דף אחד בכל תמונה', 'משטח ישר, בלי צל חזק', 'כל ארבע הפינות בתמונה'].map((tip) => h('li', {}, tip)))],
     camera, gallery, list,
   );
 }
