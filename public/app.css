@@ -224,6 +224,23 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
 .rows li { display: flex; align-items: center; gap: .3rem; border-bottom: 1px solid var(--line); min-height: 52px; }
 .rows .number + span { flex: 1; overflow-wrap: anywhere; }
 .rows small { display: block; }
+.names { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
+.names li { position: relative; display: flex; align-items: center; gap: .5rem; }
+.names .number { flex: none; width: 2.1rem; min-height: 1.9rem; padding: .1rem; border-radius: 8px; background: var(--paper); text-align: center; }
+.names .number:empty { background: none; }
+.names input { flex: 1; min-width: 0; padding-inline-end: 2.9rem; }
+.names .link { position: absolute; inset-block: 0; inset-inline-end: 0; width: 44px; min-height: 0; padding: 0; text-decoration: none; }
+.new-form { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+.new-form .card { margin: 0; }
+.new-form h2 { margin: 0 0 .6rem; }
+.new-details { display: grid; gap: .9rem 1rem; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.new-details h2, .new-details .wide { grid-column: 1 / -1; margin: 0; }
+.new-details .field { grid-column: span 2; }
+.new-details .field:nth-of-type(-n + 2) { grid-column: span 3; }
+.new-end { display: flex; justify-content: space-between; align-items: center; gap: .8rem 1rem; }
+.new-end p { margin: 0; }
+.new-end .primary { padding-inline: 2.2rem; }
+.names-title { margin: 0 0 .35rem; font-weight: 600; }
 .missing summary { padding: 0; }
 .missing[open] summary { margin-bottom: .4rem; }
 .missing .note { margin-top: .6rem; }
@@ -312,6 +329,10 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
 #toast.on { transform: translate(-50%, 0); visibility: visible; }
 #toast.error { background: var(--bad); }
 @media (max-width: 560px) {
+  .new-details .field:nth-of-type(n) { grid-column: 1 / -1; }
+  .new-details .field:nth-of-type(3) { grid-column: span 4; }
+  .new-details .field:nth-of-type(4) { grid-column: span 2; }
+  .new-end { display: grid; }
   .exercises li { flex-wrap: wrap; padding: .6rem 0; }
   .exercises li > input { flex-basis: calc(100% - 3rem); }
   .exercises .k { margin-inline: 1.7rem auto; }

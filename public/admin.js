@@ -51,22 +51,87 @@ function detailFields(c) {
 }
 const detailValues = (f) => ({ name: f.name.value, location: f.location.value, date: f.date.value, rounds: Number(f.rounds.value) });
 
+const KINDS = {
+  judges: { title: 'שופטים', one: 'שופט', max: 10 },
+  competitors: { title: 'מתחרים', one: 'מתחרה', max: 99 },
+};
+/** Fields for new names. There is always an empty one at the end: typing in it opens the next. taken: numbers already in use. */
+function nameList(kind, { taken = [], start = [], onChange } = {}) {
+  const { title, one, max } = KINDS[kind];
+  const box = h('ol', { class: 'names', role: 'group', 'aria-label': title });
+  const rows = () => [...box.children];
+  const input = (row) => row.querySelector('input');
+  const blank = (row) => !input(row).value.trim();
+  const values = () => rows().map((row) => input(row).value.trim()).filter(Boolean);
+  const update = () => {
+    let all = rows();
+    while (all.length > 1 && blank(all.at(-1)) && blank(all.at(-2))) { all.at(-1).remove(); all = rows(); }
+    if ((!all.length || !blank(all.at(-1))) && taken.length + values().length < max) box.append(rowOf(''));
+    let number = Math.max(0, ...taken);
+    rows().forEach((row, i, list) => {
+      const counts = !blank(row) || i === list.length - 1; // an empty field in the middle is skipped when saving
+      if (counts) number++;
+      row.firstChild.textContent = counts && number <= max ? number : '';
+      input(row).setAttribute('aria-label', `${one} ${i + 1}`);
+      input(row).placeholder = i === list.length - 1 ? `שם ה${one}` : '';
+      row.lastChild.style.visibility = blank(row) ? 'hidden' : '';
+    });
+    onChange?.(values());
+  };
+  const remove = (row) => {
+    const near = row.previousElementSibling ?? row.nextElementSibling;
+    row.remove();
+    update();
+    input(near ?? box.firstChild).focus();
+  };
+  const rowOf = (value) => {
+    const row = h('li', {}, h('b', { class: 'number', title: 'המספר בדף העיגולים' }),
+      h('input', { value, maxlength: 80, autocomplete: 'off', enterkeyhint: 'next', oninput: update,
+        onkeydown: (e) => {
+          if (e.isComposing) return;
+          if (e.key === 'Enter') { // goes to the next name instead of sending the form
+            e.preventDefault();
+            if (!blank(row) && row.nextElementSibling) input(row.nextElementSibling).focus();
+          } else if (e.key === 'Backspace' && !e.target.value && row.previousElementSibling) {
+            e.preventDefault();
+            remove(row);
+          }
+        },
+        onpaste: (e) => { // a list copied from another place: each line gets its own field
+          const names = lines(e.clipboardData.getData('text'));
+          if (names.length < 2) return;
+          e.preventDefault();
+          const added = names.map(rowOf);
+          if (blank(row)) row.replaceWith(...added); else row.after(...added);
+          update();
+          input(box.lastChild).focus();
+        } }),
+      h('button', { type: 'button', class: 'link danger', tabindex: -1, 'aria-label': `הסרת ה${one} מהרשימה`, onclick: () => remove(row) }, '✕'));
+    return row;
+  };
+  box.append(...start.map(rowOf));
+  update();
+  return { box, values };
+}
+
 const countOf = (n) => (n === 1 ? 'תרגיל אחד' : `${n} תרגילים`);
 function createForm(sets) {
   const f = detailFields({});
   const set = h('select', { required: true }, h('option', { value: '' }, 'בחירה…'),
     sets.map((s) => h('option', { value: s.id }, `${s.name} (${countOf(s.exercises.length)})`)), h('option', { value: 'none' }, 'ללא תרגילים'));
-  const judges = h('textarea', { rows: 4, placeholder: 'שם אחד בכל שורה' });
-  const competitors = h('textarea', { rows: 8, placeholder: 'שם אחד בכל שורה' });
+  const [judges, competitors] = ['judges', 'competitors'].map((kind) => nameList(kind));
+  const block = (kind, list) => h('section', { class: 'card' }, h('h2', {}, KINDS[kind].title), list.box);
+  const empty = h('p', { class: 'muted wide', hidden: true }, 'את התרגילים מוסיפים אחרי היצירה. עד אז אי אפשר להדפיס דפים או להזין ציונים.');
+  set.addEventListener('change', () => { empty.hidden = set.value !== 'none'; });
   show(hero(h('a', { href: '#', class: 'back' }, 'כל התחרויות'), h('h1', {}, 'תחרות חדשה')),
-    h('form', { class: 'card grid', onsubmit: act(async () => {
-      const c = await api('POST', '/admin/competitions', { ...detailValues(f), exerciseSet: set.value, judges: lines(judges.value), competitors: lines(competitors.value) });
+    h('form', { class: 'new-form', onsubmit: act(async () => {
+      const c = await api('POST', '/admin/competitions', { ...detailValues(f), exerciseSet: set.value, judges: judges.values(), competitors: competitors.values() });
       location.hash = `#c/${c.id}/${c.exercises.length ? 'setup' : 'exercises'}`;
     }) },
-    field('שם', f.name), field('מקום', f.location), field('תאריך', f.date), field('מספר סבבים', f.rounds), h('div', { class: 'full' }, field('סדרת תרגילים', set)),
-    field('שופטים', judges), field('מתחרים', competitors),
-    h('p', { class: 'muted full' }, 'את התרגילים, וגם את כל השמות, אפשר לשנות אחר כך. בלי תרגילים אי אפשר להדפיס דפים או להזין ציונים.'),
-    h('button', { class: 'primary full' }, 'יצירת תחרות')));
+    h('section', { class: 'card new-details' }, h('h2', {}, 'פרטים'), field('שם התחרות', f.name), field('מקום', f.location),
+      field('תאריך', f.date), field('מספר סבבים', f.rounds), field('סדרת תרגילים', set), empty),
+    h('div', { class: 'cols' }, block('judges', judges), block('competitors', competitors)),
+    h('div', { class: 'new-end' }, h('p', { class: 'muted' }, 'אפשר לשנות הכול גם אחרי היצירה.'), h('button', { class: 'primary' }, 'יצירת תחרות'))));
 }
 
 // ---------- One competition ----------
@@ -89,8 +154,13 @@ const change = (redraw, fn, done) => act(async (e) => {
   if (done) toast(done);
 });
 
-function people(kind, title, one) {
-  const box = h('textarea', { rows: 2, placeholder: 'שם אחד בכל שורה', 'aria-label': `הוספת ${title}` });
+let typed = {}; // names typed but not added yet, so another change on the page does not lose them
+function people(kind) {
+  const { title, one, max } = KINDS[kind];
+  if (typed.id !== comp.id) typed = { id: comp.id };
+  const add = h('button', {}, 'הוספה');
+  const list = nameList(kind, { taken: comp[kind].map((p) => p.number), start: typed[kind],
+    onChange: (names) => { typed[kind] = names; add.disabled = !names.length; } });
   return h('section', { class: 'card' }, h('h2', {}, title, h('small', {}, ` ${comp[kind].length}`)),
     h('ul', { class: 'rows' }, comp[kind].map((p) => h('li', {}, h('b', { class: 'number', title: 'המספר בדף העיגולים' }, p.number), h('span', {}, h('bdi', {}, p.name)),
       h('button', { class: 'link', 'aria-label': `שינוי שם: ${p.name}`, onclick: change(setup, async () => {
@@ -100,11 +170,13 @@ function people(kind, title, one) {
       h('button', { class: 'link danger', 'aria-label': `הסרה: ${p.name}`, onclick: change(setup, async () =>
         confirm(`להסיר את ${p.name}?`) && api('DELETE', url(`/${kind}/${p.id}`))) }, 'הסרה')))),
     h('form', { class: 'add', onsubmit: change(setup, async () => {
-      const names = lines(box.value);
+      const names = list.values();
       if (!names.length) return null;
       if (kind === 'judges' && comp.approved && !confirm('כבר יש דפים מאושרים. ציון של סבב מתפרסם רק כשיש דפים מכל השופטים, לכן סבבים שכבר פורסמו יוסתרו עד שיהיה בהם גם דף של השופט החדש. להוסיף?')) return null;
-      return api('POST', url(`/${kind}`), { names });
-    }) }, box, h('button', {}, 'הוספה')));
+      const next = await api('POST', url(`/${kind}`), { names });
+      typed[kind] = [];
+      return next;
+    }) }, comp[kind].length >= max ? h('p', { class: 'muted' }, `יש ${max} ${title}, וזה המספר המרבי.`) : [h('p', { class: 'names-title' }, `הוספת ${title}`), list.box, add]));
 }
 
 function setup() {
@@ -117,7 +189,7 @@ function setup() {
         ' ומזינים את 4 הספרות האלה.')),
       h('button', { onclick: change(setup, async () =>
         confirm('ליצור סיסמת שופטים חדשה? שופטים שכבר נכנסו יצטרכו להזין את הסיסמה החדשה.') && api('POST', url('/pin'), {}), 'נוצרה סיסמה חדשה') }, 'סיסמה חדשה')),
-    h('div', { class: 'cols' }, people('judges', 'שופטים', 'שופט'), people('competitors', 'מתחרים', 'מתחרה')),
+    h('div', { class: 'cols' }, people('judges'), people('competitors')),
     h('form', { class: 'card grid', onsubmit: change(setup, () => api('PATCH', url(), detailValues(f)), 'נשמר') },
       h('h2', { class: 'full' }, 'פרטים'), field('שם', f.name), field('מקום', f.location), field('תאריך', f.date), field('מספר סבבים', f.rounds),
       h('div', { class: 'full' }, h('button', {}, 'שמירת הפרטים'))),
