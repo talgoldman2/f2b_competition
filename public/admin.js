@@ -344,7 +344,8 @@ const missingPages = () => comp.incomplete.length > 0 && h('details', { class: '
   h('p', { class: 'muted note' }, 'המספר הוא הסבב. הציון שלו יתפרסם אחרי אישור כל הדפים.'));
 const NO_FILTER = { competitorId: '', round: '', judgeId: '', state: '' };
 let filter = { ...NO_FILTER }; // kept while a page is opened and closed again
-const chosen = new Set(); // ids of the pages ticked for export
+let picking = false; // whether pages are being chosen for download. Only then the list has boxes to tick.
+const chosen = new Set(); // ids of the pages ticked
 let filterFor = null; // the competition the filter and the ticks belong to
 let scansView = null; // what is on screen. New pages only change the list, so an open menu stays open.
 // Removed pages are out of the way. They are listed only when the status filter asks for them.
@@ -369,6 +370,7 @@ async function scans(late) {
   if (filterFor !== comp.id) { filter = { ...NO_FILTER }; chosen.clear(); filterFor = comp.id; }
   sheets.forEach((s) => { s.state = s.status === 'review' && s.problems.length > 0 ? 'fix' : s.status; });
   const menus = JSON.stringify([comp.id, comp.name, comp.date, comp.rounds, comp.judges, comp.competitors]);
+  if (!scansView?.box.isConnected) { picking = false; chosen.clear(); }
   if (!scansView?.box.isConnected || scansView.menus !== menus) {
     const box = h('div', { class: 'scans' });
     const menu = (key, label, list, unknown = true) => {
@@ -386,17 +388,27 @@ async function scans(late) {
       menu('state', 'סטטוס', ['review', 'fix', 'accepted', 'discarded', 'processing'].map((id) => ({ id, name: STATUS[id] })), false)];
     const uploader = uploaderFor(comp.id);
     const summary = h('div', { class: 'filter-summary' });
-    const exporter = h('section', { class: 'card export', 'aria-label': 'ייצוא' });
-    scansView = { box, menus, summary, exporter, selects: menusRow.map((m) => m.lastChild) };
+    const exporter = h('section', { class: 'card export', 'aria-label': 'הורדת דפים' });
+    const opener = h('button', { type: 'button', onclick: () => pick(!picking) }, 'הורדת דפים');
+    scansView = { box, menus, summary, exporter, opener, selects: menusRow.map((m) => m.lastChild) };
     frame('scans',
       h('div', { class: 'bar' }, h('p', { class: 'muted' }, 'ציון של סבב מתפרסם רק אחרי אישור הדפים של כל השופטים.'),
-        h('div', { class: 'actions' }, uploader.button(), h('a', { class: 'button primary', href: `#c/${comp.id}/manual` }, 'הזנה ידנית'))),
+        h('div', { class: 'actions scan-actions' }, uploader.button(), opener, h('a', { class: 'button primary', href: `#c/${comp.id}/manual` }, 'הזנה ידנית'))),
       uploader.report,
-      h('div', { class: 'filters', role: 'group', 'aria-label': 'סינון הסריקות' }, h('div', { class: 'menus' }, menusRow), summary), box, exporter);
+      h('div', { class: 'filters', role: 'group', 'aria-label': 'סינון הסריקות' }, h('div', { class: 'menus' }, menusRow), summary), exporter, box);
   }
   document.querySelector('.tabs [aria-current]').textContent = scansLabel();
   Object.assign(scansView, { sheets, data });
   drawScans();
+}
+
+/** Starts or ends choosing pages for download. */
+function pick(on) {
+  picking = on;
+  chosen.clear();
+  drawScans();
+  if (on) enter(scansView.exporter);
+  else scansView.opener.focus({ preventScroll: true });
 }
 
 function drawScans() {
@@ -408,34 +420,46 @@ function drawScans() {
   summary.replaceChildren(...(active ? [h('p', { role: 'status' }, h('b', {}, some.length), ` מתוך ${(filter.state === 'discarded' ? sheets : current(sheets)).length} דפים`),
     h('button', { class: 'link', onclick: () => { filter = { ...NO_FILTER }; selects.forEach((el) => { el.value = ''; }); drawScans(); } }, 'ניקוי הסינון')] : []));
   box.replaceChildren(...[
-    !active && missingPages(),
-    some.length ? h('ul', { class: 'comps' }, some.map((s) => h('li', { class: 'pickable' },
-      h('label', { class: 'pick' }, h('input', { type: 'checkbox', checked: chosen.has(s.id), 'aria-label': `בחירה לייצוא: ${s.competitor ?? 'מתחרה לא ידוע'}`,
-        onchange: (e) => { if (e.target.checked) chosen.add(s.id); else chosen.delete(s.id); drawExport(filtered(scansView.sheets)); } })),
-      h('a', { class: `card sheet ${s.status}`, href: `#c/${comp.id}/scan/${s.id}` },
-        h('strong', {}, h('bdi', {}, s.competitor ?? 'מתחרה לא ידוע')),
+    !active && !picking && missingPages(),
+    some.length ? h('ul', { class: `comps${picking ? ' picking' : ''}` }, some.map((s) => {
+      const about = [h('strong', {}, h('bdi', {}, s.competitor ?? 'מתחרה לא ידוע')),
         h('span', { class: 'muted' }, joined(s.round && `סבב ${s.round}`, s.judge && `שופט: ${s.judge}`, !s.hasPhoto && 'הוזן ידנית',
           new Date(s.createdAt).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }))),
         s.status === 'accepted' && h('span', { class: 'points' }, s.total.toFixed(1)),
-        h('span', { class: `badge ${s.state === 'review' ? 'waiting' : s.state}` }, STATUS[s.state])))))
+        h('span', { class: `badge ${s.state === 'review' ? 'waiting' : s.state}` }, STATUS[s.state])];
+      // While choosing, a click anywhere on the row ticks it. Otherwise it opens the page.
+      return h('li', {}, picking
+        ? h('label', { class: `card sheet ${s.status}` }, h('input', { type: 'checkbox', checked: chosen.has(s.id),
+          onchange: (e) => { if (e.target.checked) chosen.add(s.id); else chosen.delete(s.id); drawExport(filtered(scansView.sheets)); } }), about)
+        : h('a', { class: `card sheet ${s.status}`, href: `#c/${comp.id}/scan/${s.id}` }, about));
+    }))
       : h('p', { class: 'card empty' }, active ? 'אין דפים שמתאימים לסינון.' : 'אין עדיין דפים. הם יופיעו כאן ברגע ששופט יסרוק דף, או אחרי העלאת סריקות.'),
   ].filter(Boolean));
 }
 
-/** The bar under the list. Exports the ticked pages that are on screen, or everything on screen if none is ticked. */
+/** The bar above the list while choosing: how many pages are ticked, and downloading them. Ticked pages that the filter hides do not count. */
 function drawExport(pages) {
-  const { exporter } = scansView;
-  exporter.hidden = !pages.length;
-  const picked = pages.filter((s) => chosen.has(s.id));
-  const list = picked.length ? picked : pages;
-  const all = picked.length === pages.length;
+  const { exporter, opener, sheets } = scansView;
+  opener.hidden = !sheets.length;
+  opener.setAttribute('aria-expanded', picking);
+  exporter.hidden = !picking;
+  if (!picking) return exporter.replaceChildren();
+  const list = pages.filter((s) => chosen.has(s.id));
+  const all = pages.length > 0 && list.length === pages.length;
   const photos = list.filter((s) => s.hasPhoto);
-  const link = (file, label, some) => h('a', { class: 'button', target: '_blank', href: `/api${url(`/${file}`)}${filter.state !== 'discarded' && list.length === current(scansView.sheets).length ? '' : `?ids=${some.map((s) => s.id)}`}` }, label);
+  const link = (file, label, some, look = '') => (some.length
+    ? h('a', { class: `button ${look}`, target: '_blank', href: `/api${url(`/${file}`)}${filter.state !== 'discarded' && list.length === current(sheets).length ? '' : `?ids=${some.map((s) => s.id)}`}` }, label)
+    : h('button', { type: 'button', class: look, disabled: true }, label));
+  const every = h('input', { type: 'checkbox', checked: all, disabled: !pages.length, onchange: () => { pages.forEach((s) => (all ? chosen.delete(s.id) : chosen.add(s.id))); drawScans(); } });
+  every.indeterminate = list.length > 0 && !all;
+  const refocus = exporter.querySelector('input') === document.activeElement;
   exporter.replaceChildren(
-    h('label', { class: 'pick-all' }, h('input', { type: 'checkbox', checked: all, onchange: () => { pages.forEach((s) => (all ? chosen.delete(s.id) : chosen.add(s.id))); drawScans(); } }), 'בחירת הכול'),
-    h('p', { class: 'muted', role: 'status' }, picked.length ? `נבחרו ${picked.length} מתוך ${pages.length}` : pages.length === 1 ? 'ייוצא הדף המוצג.' : `ייוצאו כל ${pages.length} הדפים המוצגים. אפשר לסמן רק חלק.`,
-      photos.length > 0 && photos.length < list.length && (photos.length === 1 ? ' ב-ZIP ייכלל רק הדף שצולם.' : ` ב-ZIP ייכללו רק ${photos.length} הדפים שצולמו.`)),
-    h('div', { class: 'actions' }, link('scans.pdf', 'ייצוא סריקות (PDF)', list), photos.length > 0 && link('photos.zip', 'ייצוא צילומים (ZIP)', photos)));
+    h('label', { class: 'pick-all' }, every, 'בחירת הכול'),
+    h('p', { role: 'status', class: list.length ? null : 'muted' }, !list.length ? 'יש לסמן דפים ברשימה' : list.length === 1 ? 'נבחר דף אחד' : `נבחרו ${list.length} דפים`,
+      photos.length > 0 && photos.length < list.length && h('small', { class: 'muted' }, photos.length === 1 ? 'רק אחד מהם צולם' : `רק ${photos.length} מהם צולמו`)),
+    h('div', { class: 'actions' }, link('scans.pdf', 'הורדת PDF', list, 'primary'), link('photos.zip', 'הורדת צילומים (ZIP)', photos)),
+    h('button', { type: 'button', class: 'link', onclick: () => pick(false) }, 'סיום'));
+  if (refocus) every.focus({ preventScroll: true });
 }
 
 let shown = ''; // what the results tab shows now, so it is drawn again only after a change

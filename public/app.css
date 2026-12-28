@@ -75,7 +75,7 @@ select { appearance: none; padding-inline-end: 2.2rem; background: #fff url(/che
 .grid { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
 .full { grid-column: 1 / -1; }
 /* Pressing and moving a little must not mark text instead of clicking. */
-button, .button, .tabs a, .comps .card, .pick, .pick-all, .filters label, summary { user-select: none; -webkit-user-select: none; }
+button, .button, .tabs a, .comps .card, .pick-all, .filters label, summary { user-select: none; -webkit-user-select: none; }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .8rem; }
 
 .login { max-width: 380px; width: 100%; margin: 9vh auto 0; display: grid; gap: .8rem; padding: 1.7rem; box-shadow: 0 20px 60px #06162b80; }
@@ -208,18 +208,19 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
 .filter-summary:empty { display: none; }
 .filter-summary b { color: var(--ink); }
 .filter-summary .link { padding-inline: 0; color: var(--sky); }
-.pickable { display: flex; align-items: stretch; }
-.pickable .card { flex: 1; min-width: 0; }
-.pick { flex: none; display: grid; place-items: center; width: 44px; margin-inline-start: -.6rem; cursor: pointer; }
-.pick input, .pick-all input { width: 22px; height: 22px; min-height: 0; margin: 0; accent-color: var(--sky); cursor: pointer; }
+.picking input, .pick-all input { flex: none; width: 22px; height: 22px; min-height: 0; margin: 0; accent-color: var(--sky); cursor: pointer; }
 .upload { display: grid; gap: .5rem; padding: .8rem 1rem; }
 .upload[hidden] { display: none; }
 .upload p, .upload ul, .upload .actions { margin: 0; }
 .upload p, .upload li { overflow-wrap: anywhere; }
-.export { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.2rem; padding: .7rem 1rem; }
-.export[hidden] { display: none; }
-.export .pick-all { display: flex; align-items: center; gap: .6rem; min-height: 44px; font-weight: 600; cursor: pointer; }
+/* Choosing pages to download. The bar belongs to the list and stays in view above it, so it is always clear what the ticks are for. */
+.export { position: sticky; top: .5rem; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.2rem; padding: .6rem 1rem; border: 2px solid var(--sky); }
+.export .pick-all { display: flex; align-items: center; gap: .7rem; min-height: 44px; font-weight: 600; cursor: pointer; }
 .export p { flex: 1 1 auto; margin: 0; }
+.export small { display: block; }
+.export > .link { padding-inline: 0; }
+.picking .card { cursor: pointer; }
+.picking .card:has(:checked) { border-color: var(--sky); background: #e3eef8; }
 .export .actions { margin: 0; }
 .points { font-weight: 700; font-variant-numeric: tabular-nums; }
 .badge { font-size: .82rem; font-weight: 700; padding: .15rem .6rem; border-radius: 99px; background: var(--bad-bg); color: var(--bad); }
@@ -314,8 +315,11 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
 /* Computers: use the width, and keep what belongs together in straight columns. */
 @media (min-width: 900px) {
   .comps .sheet { display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr) 5rem 8.5rem; }
+  .picking .sheet { grid-template-columns: 22px minmax(0, 15rem) minmax(0, 1fr) 5rem 8.5rem; }
   .sheet .points { grid-column: 3; text-align: end; }
   .sheet .badge { grid-column: 4; justify-self: stretch; text-align: center; }
+  .picking .points { grid-column: 4; }
+  .picking .badge { grid-column: 5; }
   .exercise-page { grid-template: "list hint" auto "list add" 1fr / minmax(0, 1fr) 310px; align-items: start; }
   .exercise-page .hint { grid-area: hint; } .exercise-page .list { grid-area: list; }
   .exercise-page .add { grid-area: add; position: sticky; top: 1rem; }
@@ -358,7 +362,11 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
   .ready-end .primary { width: 100%; }
   .filters label:nth-child(3) { border-inline-start: 0; }
   .filters label:nth-child(n + 3) { border-top: 1px solid var(--line); }
-  .export .actions { width: 100%; }
+  .export { gap: .3rem .8rem; padding: .4rem .8rem .7rem; }
+  .export p { font-size: .92rem; line-height: 1.25; }
+  .export .actions { order: 1; width: 100%; }
+  .scan-actions { width: 100%; gap: .4rem; }
+  .scan-actions > * { flex: 1 1 auto; padding-inline: .5rem; font-size: .92rem; }
   .export .actions .button { flex: 1; padding-inline: .3rem; text-align: center; font-size: .92rem; }
   .filters label span { inset-inline-start: .75rem; }
   .filters select { padding-inline: .75rem 1.5rem; background-position: left .6rem center; }
