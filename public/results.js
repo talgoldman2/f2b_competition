@@ -11,7 +11,7 @@ function render(data) {
   const { competition: c, rows, judgeCount, maxScore } = data;
   const finished = c.status === 'finished';
   status.className = finished ? 'live done' : 'live on';
-  status.textContent = finished ? 'תוצאות סופיות' : 'מתעדכן בזמן אמת';
+  status.replaceChildren(...(finished ? ['תוצאות סופיות'] : [h('span', { class: 'wide-only' }, 'מתעדכן'), 'בזמן אמת']));
   const nth = Array.from({ length: c.rounds }, (_, i) => i + 1);
   const leader = rows[0]?.final;
   title.replaceChildren(h('h1', {}, h('bdi', {}, c.name)), h('p', { class: 'muted' }, joined(c.location, showDate(c.date), judgeCount === 1 ? 'שופט אחד' : `${judgeCount} שופטים`, `ניקוד מרבי ${maxScore}`)));
@@ -19,7 +19,7 @@ function render(data) {
   table.replaceChildren(
     rows.length > 0 && leader === null ? h('p', { class: 'card soon' }, 'הניקוד של כל סבב יופיע כאן אחרי אישור הדפים של כל השופטים.') : '',
     rows.length === 0 ? h('p', { class: 'card empty' }, 'עדיין לא נוספו מתחרים.') :
-    h('div', { class: 'scroll' }, h('table', { class: 'results' },
+    h('div', { class: 'scroll' }, h('table', { class: `results r${c.rounds}` },
       h('thead', {}, h('tr', {}, h('th', {}, h('abbr', { title: 'מקום' }, '#')), h('th', { class: 'name' }, 'מתחרה'),
         nth.map((n) => h('th', { class: 'num' }, `סבב ${n}`)), h('th', { class: 'num' }, finished ? 'סופי' : 'ניקוד'))),
       h('tbody', {}, rows.map((r) => h('tr', { class: [r.place && r.place <= 3 && `p${r.place}`, before.has(r.id) && before.get(r.id) !== r.final && 'changed'].filter(Boolean).join(' ') },
@@ -72,7 +72,7 @@ async function start() {
     const select = h('select', { id: 'comp', onchange: (e) => open(e.target.value) },
       list.map((c) => h('option', { value: c.id }, `${c.name} (${showDate(c.date)})`)));
     select.value = current.id;
-    show(hero(h('div', { class: 'picker' }, h('label', { for: 'comp' }, 'תחרות'), select, status), title, stage), table);
+    show(hero(h('div', { class: 'picker' }, list.length > 1 && [h('label', { for: 'comp' }, 'תחרות'), select], status), title, stage), table);
     open(current.id);
   } catch (err) {
     show(h('div', { class: 'card empty' }, h('p', {}, err.message), h('button', { onclick: start }, 'ניסיון נוסף')));
