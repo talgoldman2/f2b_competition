@@ -344,7 +344,7 @@ const missingPages = () => comp.incomplete.length > 0 && h('details', { class: '
   h('p', { class: 'muted note' }, 'המספר הוא הסבב. הציון שלו יתפרסם אחרי אישור כל הדפים.'));
 const NO_FILTER = { competitorId: '', round: '', judgeId: '', state: '' };
 let filter = { ...NO_FILTER }; // kept while a page is opened and closed again
-let picking = false; // whether pages are being chosen for download. Only then the list has boxes to tick.
+let picking = false; // whether pages are being chosen for download. Only then the list has boxes to tick. Kept while a page is opened and closed again.
 const chosen = new Set(); // ids of the pages ticked
 let filterFor = null; // the competition the filter and the ticks belong to
 let scansView = null; // what is on screen. New pages only change the list, so an open menu stays open.
@@ -367,10 +367,9 @@ async function scans(late) {
   if (late() || (scansView?.box.isConnected && (pressed || scansView.data === data))) return;
   // Waiting pages first, the oldest on top. Everything else, the newest on top.
   sheets.sort((a, b) => ORDER[a.status] - ORDER[b.status] || (a.status === 'review' ? a.id - b.id : b.id - a.id));
-  if (filterFor !== comp.id) { filter = { ...NO_FILTER }; chosen.clear(); filterFor = comp.id; }
+  if (filterFor !== comp.id) { filter = { ...NO_FILTER }; picking = false; chosen.clear(); filterFor = comp.id; }
   sheets.forEach((s) => { s.state = s.status === 'review' && s.problems.length > 0 ? 'fix' : s.status; });
   const menus = JSON.stringify([comp.id, comp.name, comp.date, comp.rounds, comp.judges, comp.competitors]);
-  if (!scansView?.box.isConnected) { picking = false; chosen.clear(); }
   if (!scansView?.box.isConnected || scansView.menus !== menus) {
     const box = h('div', { class: 'scans' });
     const menu = (key, label, list, unknown = true) => {
@@ -427,11 +426,10 @@ function drawScans() {
           new Date(s.createdAt).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }))),
         s.status === 'accepted' && h('span', { class: 'points' }, s.total.toFixed(1)),
         h('span', { class: `badge ${s.state === 'review' ? 'waiting' : s.state}` }, STATUS[s.state])];
-      // While choosing, a click anywhere on the row ticks it. Otherwise it opens the page.
-      return h('li', {}, picking
-        ? h('label', { class: `card sheet ${s.status}` }, h('input', { type: 'checkbox', checked: chosen.has(s.id),
-          onchange: (e) => { if (e.target.checked) chosen.add(s.id); else chosen.delete(s.id); drawExport(filtered(scansView.sheets)); } }), about)
-        : h('a', { class: `card sheet ${s.status}`, href: `#c/${comp.id}/scan/${s.id}` }, about));
+      // The row itself always opens the page. Only the box beside it ticks it.
+      return h('li', {}, picking && h('label', { class: 'pick' }, h('input', { type: 'checkbox', checked: chosen.has(s.id), 'aria-label': `בחירה להורדה: ${s.competitor ?? 'מתחרה לא ידוע'}${s.round ? `, סבב ${s.round}` : ''}${s.judge ? `, שופט: ${s.judge}` : ''}`,
+        onchange: (e) => { if (e.target.checked) chosen.add(s.id); else chosen.delete(s.id); drawExport(filtered(scansView.sheets)); } })),
+      h('a', { class: `card sheet ${s.status}`, href: `#c/${comp.id}/scan/${s.id}` }, about));
     }))
       : h('p', { class: 'card empty' }, active ? 'אין דפים שמתאימים לסינון.' : 'אין עדיין דפים. הם יופיעו כאן ברגע ששופט יסרוק דף, או אחרי העלאת סריקות.'),
   ].filter(Boolean));
@@ -454,11 +452,11 @@ function drawExport(pages) {
   every.indeterminate = list.length > 0 && !all;
   const refocus = exporter.querySelector('input') === document.activeElement;
   exporter.replaceChildren(
+    h('div', { class: 'export-head' }, h('h2', {}, 'בחירת דפים להורדה'), h('button', { type: 'button', class: 'link', onclick: () => pick(false) }, 'ביטול הבחירה')),
     h('label', { class: 'pick-all' }, every, 'בחירת הכול'),
-    h('p', { role: 'status', class: list.length ? null : 'muted' }, !list.length ? 'יש לסמן דפים ברשימה' : list.length === 1 ? 'נבחר דף אחד' : `נבחרו ${list.length} דפים`,
+    h('p', { role: 'status', class: list.length ? null : 'muted' }, !list.length ? 'מסמנים בתיבה שליד הדף' : list.length === 1 ? 'נבחר דף אחד' : `נבחרו ${list.length} דפים`,
       photos.length > 0 && photos.length < list.length && h('small', { class: 'muted' }, photos.length === 1 ? 'רק אחד מהם צולם' : `רק ${photos.length} מהם צולמו`)),
-    h('div', { class: 'actions' }, link('scans.pdf', 'הורדת PDF', list, 'primary'), link('photos.zip', 'הורדת צילומים (ZIP)', photos)),
-    h('button', { type: 'button', class: 'link', onclick: () => pick(false) }, 'סיום'));
+    h('div', { class: 'actions' }, link('scans.pdf', 'הורדת PDF', list, 'primary'), link('photos.zip', 'הורדת צילומים (ZIP)', photos)));
   if (refocus) every.focus({ preventScroll: true });
 }
 
@@ -617,6 +615,7 @@ async function route() {
   const late = () => mine !== visit;
   try {
     const [, id, tab, sub] = /^#c\/(\d+)\/(\w+)(?:\/(\d+))?/.exec(location.hash) ?? [];
+    if (tab !== 'scans' && tab !== 'scan') { picking = false; chosen.clear(); }
     const defaultsPage = /^#defaults(?:\/(\d+))?$/.exec(location.hash);
     if (defaultsPage) return await defaults(late, Number(defaultsPage[1]));
     if (location.hash === '#new') {
