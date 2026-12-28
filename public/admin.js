@@ -297,18 +297,30 @@ function print() {
   const count = comp.exercises.length;
   if (!count) return frame('print', h('p', { class: 'card empty' }, 'יש להוסיף תרגילים קודם.'));
   const open = (file, label) => h('a', { class: 'button', href: `/api${url(`/${file}.pdf`)}`, target: '_blank' }, label);
-  const perRound = comp.judges.length * comp.competitors.length;
-  const pages = h('p', { class: 'muted' });
-  const round = h('select', { name: 'round', onchange: () => update() }, h('option', { value: '' }, 'כל הסבבים'),
-    Array.from({ length: comp.rounds }, (_, i) => h('option', { value: i + 1 }, `סבב ${i + 1}`)));
-  const update = () => { pages.textContent = `${perRound * (round.value ? 1 : comp.rounds)} דפים: ${comp.judges.length} שופטים × ${comp.competitors.length} מתחרים${round.value || comp.rounds === 1 ? '' : ` × ${comp.rounds} סבבים`}.`; };
-  update();
+  const menu = (name, label, all, list) => h('select', { name, 'aria-label': label, onchange: () => update() },
+    h('option', { value: '' }, all), list.map((x) => h('option', { value: x.id }, x.name)));
+  const judge = menu('judge', 'שופט', 'כל השופטים', comp.judges);
+  const competitor = menu('competitor', 'מתחרה', 'כל המתחרים', comp.competitors);
+  const round = menu('round', 'סבב', 'כל הסבבים', Array.from({ length: comp.rounds }, (_, i) => ({ id: i + 1, name: `סבב ${i + 1}` })));
+  const menus = [judge, competitor, round];
+  const pages = h('p', { role: 'status' });
+  const clear = h('button', { type: 'button', class: 'link', onclick: () => { menus.forEach((el) => { el.value = ''; }); update(); } }, 'ניקוי הבחירה');
+  /** How many are chosen in a menu, and the words for it. */
+  const part = (el, one, many) => (el.value || el.length === 2 ? { n: 1, text: `${one}${el.options[el.value ? el.selectedIndex : 1].text}` } : { n: el.length - 1, text: `${el.length - 1} ${many}` });
+  const update = () => {
+    const parts = [part(judge, 'שופט: ', 'שופטים'), part(competitor, 'מתחרה: ', 'מתחרים'), part(round, '', 'סבבים')];
+    const total = parts.reduce((t, p) => t * p.n, 1);
+    pages.replaceChildren(h('b', {}, total === 1 ? 'דף אחד' : `${total} דפים`), h('span', { class: 'muted' }, joined(...parts.map((p) => p.text))));
+    menus.forEach((el) => el.parentElement?.classList.toggle('on', el.value !== ''));
+    clear.hidden = menus.every((el) => !el.value);
+  };
   frame('print',
     h('section', { class: 'card' }, h('h2', {}, 'דפים מוכנים עם עיגולים ', h('span', { class: 'badge accepted' }, 'סריקה חינם')),
       h('p', { class: 'muted' }, 'דף לכל שופט, לכל מתחרה ולכל סבב. השמות, תאריך התחרות והסבב כבר מלאים, והשופט ממלא רק את הציונים. הדפים מסודרים בערימה לכל שופט, ובכל ערימה לפי סבב ואז לפי מתחרה.'),
-      perRound ? h('form', { class: 'grid', action: `/api${url('/flights.pdf')}`, target: '_blank' },
-        field('סבב', round),
-        h('div', { class: 'full' }, pages, h('div', { class: 'actions' }, h('button', { class: 'primary' }, 'יצירת הדפים'))))
+      comp.judges.length && comp.competitors.length ? h('form', { class: 'ready', action: `/api${url('/flights.pdf')}`, target: '_blank' },
+        h('div', { class: 'filters', role: 'group', 'aria-label': 'אילו דפים להדפיס' }, h('div', { class: 'menus three' },
+          menus.map((el) => h('label', {}, h('span', {}, el.getAttribute('aria-label')), el)))),
+        h('div', { class: 'ready-end' }, pages, clear, h('button', { class: 'primary' }, 'יצירת הדפים')))
         : h('p', {}, 'יש להוסיף קודם שופטים ומתחרים.'),
       h('p', { class: 'muted' }, 'אחרי שינוי בתאריך התחרות, בשופטים, במתחרים או בתרגילים יש להדפיס דפים חדשים.')),
     h('div', { class: 'cols' }, h('section', { class: 'card' }, h('h2', {}, 'דף ריק עם עיגולים'),
@@ -317,6 +329,7 @@ function print() {
     h('section', { class: 'card' }, h('h2', {}, 'דף לכתב יד'),
       h('p', { class: 'muted' }, 'השופט כותב את הציונים במספרים. קריאה אוטומטית של הדף הזה דורשת חשבון AI בתשלום. בלי חשבון, מקלידים את הציונים ליד התמונה.'),
       h('div', { class: 'actions' }, open('score-sheet', 'דף לכתב יד')))));
+  if (judge.isConnected) update();
 }
 
 const STATUS = { fix: 'דורש תיקון', processing: 'בקריאה', accepted: 'אושר', review: 'ממתין לאישור', discarded: 'הוסר' };

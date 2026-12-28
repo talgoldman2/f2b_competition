@@ -333,8 +333,15 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
   pdf('flights', (res, cid, exercises, req) => circleSheetPdf(res, readyPageId(db, cid), exercises, req.flights), (req) => {
     const { id, rounds, date } = req.competition;
     const only = req.query.round ? whole(Number(req.query.round), 'סבב', 1, rounds) : null;
-    const judges = listOf(db, 'judges', id);
-    const competitors = listOf(db, 'competitors', id);
+    // One judge or one competitor, or everyone.
+    const people = (table, wanted, message) => {
+      const list = listOf(db, table, id);
+      const some = wanted ? list.filter((p) => p.id === Number(wanted)) : list;
+      if (list.length && !some.length) throw bad(message);
+      return some;
+    };
+    const judges = people('judges', req.query.judge, 'השופט לא נמצא בתחרות.');
+    const competitors = people('competitors', req.query.competitor, 'המתחרה לא נמצא בתחרות.');
     if (!judges.length || !competitors.length) throw bad('יש להוסיף קודם שופטים ומתחרים.');
     if (judges.some((j) => j.number > MAX_PEOPLE.judges) || competitors.some((p) => p.number > MAX_PEOPLE.competitors)) {
       throw bad(`בדף יש מקום ל-${MAX_PEOPLE.judges} שופטים ול-${MAX_PEOPLE.competitors} מתחרים.`);

@@ -310,6 +310,12 @@ test('a page with circles is read without AI', async () => {
   assert.equal(await count(''), 2 * 2 * 3);
   assert.equal(await count('?round=2&date=2030-05-05'), 4);
   assert.equal((await call('admin', 'GET', `${flights}?round=4`)).status, 400);
+  const [j] = n.judges, [p] = n.competitors;
+  assert.equal(await count(`?judge=${j.id}&competitor=&round=`), 2 * 3);
+  assert.equal(await count(`?judge=&competitor=${p.id}&round=`), 2 * 3);
+  assert.equal(await count(`?judge=${j.id}&competitor=${p.id}&round=2`), 1);
+  assert.equal((await call('admin', 'GET', `${flights}?judge=${c.judges[0].id}`)).status, 400); // of another competition
+  assert.equal((await call('admin', 'GET', `${flights}?competitor=x`)).status, 400);
   // The picture has code 7, so from here on it stands for the ready page.
   const codes = db.prepare('SELECT code FROM ready_pages WHERE competition_id = ?').pluck().all(n.id);
   assert.equal(codes.length, 1); // printing again without changes gives the same pages
