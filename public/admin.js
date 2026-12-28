@@ -55,8 +55,8 @@ const KINDS = {
   judges: { title: 'שופטים', one: 'שופט', max: 10 },
   competitors: { title: 'מתחרים', one: 'מתחרה', max: 99 },
 };
-/** Fields for new names. There is always an empty one at the end: typing in it opens the next. taken: numbers already in use. */
-function nameList(kind, { taken = [], start = [], onChange } = {}) {
+/** Fields for the names of a new competition. There is always an empty one at the end: typing in it opens the next. */
+function nameList(kind) {
   const { title, one, max } = KINDS[kind];
   const box = h('ol', { class: 'names', role: 'group', 'aria-label': title });
   const rows = () => [...box.children];
@@ -66,8 +66,8 @@ function nameList(kind, { taken = [], start = [], onChange } = {}) {
   const update = () => {
     let all = rows();
     while (all.length > 1 && blank(all.at(-1)) && blank(all.at(-2))) { all.at(-1).remove(); all = rows(); }
-    if ((!all.length || !blank(all.at(-1))) && taken.length + values().length < max) box.append(rowOf(''));
-    let number = Math.max(0, ...taken);
+    if ((!all.length || !blank(all.at(-1))) && values().length < max) box.append(rowOf(''));
+    let number = 0;
     rows().forEach((row, i, list) => {
       const counts = !blank(row) || i === list.length - 1; // an empty field in the middle is skipped when saving
       if (counts) number++;
@@ -76,7 +76,6 @@ function nameList(kind, { taken = [], start = [], onChange } = {}) {
       input(row).placeholder = i === list.length - 1 ? `שם ה${one}` : '';
       row.lastChild.style.visibility = blank(row) ? 'hidden' : '';
     });
-    onChange?.(values());
   };
   const remove = (row) => {
     const near = row.previousElementSibling ?? row.nextElementSibling;
@@ -109,7 +108,6 @@ function nameList(kind, { taken = [], start = [], onChange } = {}) {
       h('button', { type: 'button', class: 'link danger', tabindex: -1, 'aria-label': `הסרת ה${one} מהרשימה`, onclick: () => remove(row) }, '✕'));
     return row;
   };
-  box.append(...start.map(rowOf));
   update();
   return { box, values };
 }
@@ -154,13 +152,12 @@ const change = (redraw, fn, done) => act(async (e) => {
   if (done) toast(done);
 });
 
-let typed = {}; // names typed but not added yet, so another change on the page does not lose them
+let typed = {}; // a name typed but not added yet, so another change on the page does not lose it
 function people(kind) {
   const { title, one, max } = KINDS[kind];
   if (typed.id !== comp.id) typed = { id: comp.id };
-  const add = h('button', {}, 'הוספה');
-  const list = nameList(kind, { taken: comp[kind].map((p) => p.number), start: typed[kind],
-    onChange: (names) => { typed[kind] = names; add.disabled = !names.length; } });
+  const name = h('input', { id: `add-${kind}`, required: true, maxlength: 80, autocomplete: 'off', placeholder: `שם ה${one}`, 'aria-label': `הוספת ${one}`,
+    value: typed[kind] ?? '', oninput: () => { typed[kind] = name.value; } });
   return h('section', { class: 'card' }, h('h2', {}, title, h('small', {}, ` ${comp[kind].length}`)),
     h('ul', { class: 'rows' }, comp[kind].map((p) => h('li', {}, h('b', { class: 'number', title: 'המספר בדף העיגולים' }, p.number), h('span', {}, h('bdi', {}, p.name)),
       h('button', { class: 'link', 'aria-label': `שינוי שם: ${p.name}`, onclick: change(setup, async () => {
@@ -169,14 +166,15 @@ function people(kind) {
       }) }, 'שינוי שם'),
       h('button', { class: 'link danger', 'aria-label': `הסרה: ${p.name}`, onclick: change(setup, async () =>
         confirm(`להסיר את ${p.name}?`) && api('DELETE', url(`/${kind}/${p.id}`))) }, 'הסרה')))),
-    h('form', { class: 'add', onsubmit: change(setup, async () => {
-      const names = list.values();
-      if (!names.length) return null;
-      if (kind === 'judges' && comp.approved && !confirm('כבר יש דפים מאושרים. ציון של סבב מתפרסם רק כשיש דפים מכל השופטים, לכן סבבים שכבר פורסמו יוסתרו עד שיהיה בהם גם דף של השופט החדש. להוסיף?')) return null;
-      const next = await api('POST', url(`/${kind}`), { names });
-      typed[kind] = [];
-      return next;
-    }) }, comp[kind].length >= max ? h('p', { class: 'muted' }, `יש ${max} ${title}, וזה המספר המרבי.`) : [h('p', { class: 'names-title' }, `הוספת ${title}`), list.box, add]));
+    comp[kind].length >= max ? h('p', { class: 'muted' }, `יש ${max} ${title}, וזה המספר המרבי.`) : h('form', { class: 'add-one', onsubmit: act(async (e) => {
+      if (kind === 'judges' && comp.approved && !confirm('כבר יש דפים מאושרים. ציון של סבב מתפרסם רק כשיש דפים מכל השופטים, לכן סבבים שכבר פורסמו יוסתרו עד שיהיה בהם גם דף של השופט החדש. להוסיף?')) return;
+      const button = e.target.querySelector('button');
+      button.disabled = true; // a double click must not add twice
+      try { comp = await api('POST', url(`/${kind}`), { names: [name.value] }); } finally { button.disabled = false; }
+      typed[kind] = '';
+      setup();
+      document.getElementById(`add-${kind}`)?.focus(); // ready for the next name
+    }) }, name, h('button', {}, 'הוספה')));
 }
 
 function setup() {

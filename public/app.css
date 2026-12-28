@@ -240,7 +240,9 @@ summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
 .new-end { display: flex; justify-content: space-between; align-items: center; gap: .8rem 1rem; }
 .new-end p { margin: 0; }
 .new-end .primary { padding-inline: 2.2rem; }
-.names-title { margin: 0 0 .35rem; font-weight: 600; }
+.add-one { display: flex; gap: .5rem; margin-top: .9rem; }
+.add-one input { flex: 1; min-width: 0; }
+.add-one button { flex: none; }
 .missing summary { padding: 0; }
 .missing[open] summary { margin-bottom: .4rem; }
 .missing .note { margin-top: .6rem; }
