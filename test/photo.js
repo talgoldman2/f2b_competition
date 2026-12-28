@@ -12,9 +12,9 @@ function random(seed) {
  * answers: { competitor, judge, round, marks: [7.5, 8, null, ...], extra: [[row, circle]] }
  * strokes: how thoroughly the circles are filled. layout: which printed page it is (see circles.js)
  * extraPen: the colour of the extra circles. drawing: more SVG to put on the page, in points
- * look: tilt (0 to 0.15), turn (quarter turns), shadow (0 to 0.7), blur, noise, bend, curl (sideways, most at the top), pen (colour), size
+ * look: tilt (0 to 0.15), turn (quarter turns), shadow (0 to 0.7), blur, noise, bend, curl (sideways, most at the top), lift (sideways, most at the left edge), pen (colour), size
  */
-export async function photo(pagePng, answers, { tilt = 0.03, turn = 0, shadow = 0.3, blur = 0.8, noise = 6, bend = 0, curl = 0, pen = '#1b2f8a', seed = 1, width = 1500, height = 2000, background = 90, quality = 80, layout = 2, strokes = 10, extraPen = pen, drawing = '' } = {}) {
+export async function photo(pagePng, answers, { tilt = 0.03, turn = 0, shadow = 0.3, blur = 0.8, noise = 6, bend = 0, curl = 0, lift = 0, pen = '#1b2f8a', seed = 1, width = 1500, height = 2000, background = 90, quality = 80, layout = 2, strokes = 10, extraPen = pen, drawing = '' } = {}) {
   const rnd = random(seed);
   const g = geometry(answers.marks.length, layout);
   const spots = [];
@@ -56,7 +56,8 @@ export async function photo(pagePng, answers, { tilt = 0.03, turn = 0, shadow = 
     let [u, v] = back(x, y);
     const aside = Math.sin((u / info.width) * Math.PI) * curl * info.width * (1 - v / info.height);
     v += Math.sin((u / info.width) * Math.PI) * bend * info.height;
-    u += aside;
+    const lifted = Math.max(0, 1 - u / info.width) ** 2 * Math.sin((v / info.height) * Math.PI) * lift * info.width;
+    u += aside + lifted;
     const inside = u >= 0 && v >= 0 && u < info.width - 1 && v < info.height - 1;
     const light = 1 - shadow * (1 / (1 + Math.exp(-(x + y * 0.6 - width * 0.9) / 60)));
     const u0 = Math.floor(u), v0 = Math.floor(v), fu = u - u0, fv = v - v0;

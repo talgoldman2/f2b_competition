@@ -42,6 +42,14 @@ test('circles: paper curled sideways', async () => {
     assert.deepEqual(r.marks.filter((m) => m.unclear), []);
   }
 });
+// Here the marks at the side of the page move further than the reader first looks.
+test('circles: one edge of the paper lifted', async () => {
+  for (const lift of [-0.024, 0.024]) {
+    const r = await read(await photo(PAGE, answers, { lift, tilt: 0.02 }));
+    assert.deepEqual(r.marks.map((m) => m.mark), marks);
+    assert.deepEqual(r.marks.filter((m) => m.unclear), []);
+  }
+});
 test('circles: empty and double answers are reported, never guessed', async () => {
   const r = await read(await photo(PAGE, { ...answers, competitor: null, judge: null, marks: marks.with(0, null), extra: [[3, 9]] }));
   assert.equal(r.competitor.number, null);

@@ -201,24 +201,35 @@ function findPage(img) {
   return { markers: markers.length };
 }
 
-/** How far a side mark is from where it should be. Corrects for paper that is not flat. */
+/**
+ * How far a side mark is from where it should be. Corrects for paper that is not flat. On paper that curls a lot, only
+ * part of the mark is in the first place looked at, so the place follows the mark until all of it is seen.
+ */
 function tickOffset(img, map, x, y) {
   const [px, py] = map(x, y);
   const scale = Math.hypot(...map(x + 1, y).map((c, i) => c - [px, py][i]));
   const half = Math.round(9 * scale);
-  const at = (dx, dy) => pixel(img, [px + dx, py + dy]);
-  let high = 0, low = 255;
-  for (let dy = -half; dy <= half; dy++) for (let dx = -half; dx <= half; dx++) {
-    const v = at(dx, dy);
-    if (v > high) high = v;
-    if (v < low) low = v;
-  }
-  let n = 0, sx = 0, sy = 0;
-  for (let dy = -half; dy <= half; dy++) for (let dx = -half; dx <= half; dx++) {
-    if (at(dx, dy) < (high + low) / 2) { n++; sx += dx; sy += dy; }
-  }
   const expected = (TICK.size * scale) ** 2;
-  return high - low > 50 && n > expected * 0.5 && n < expected * 1.8 ? [sx / n, sy / n] : null;
+  let found = null, ox = 0, oy = 0;
+  for (let turn = 0; turn < 5; turn++) {
+    const at = (dx, dy) => pixel(img, [px + ox + dx, py + oy + dy]);
+    let high = 0, low = 255;
+    for (let dy = -half; dy <= half; dy++) for (let dx = -half; dx <= half; dx++) {
+      const v = at(dx, dy);
+      if (v > high) high = v;
+      if (v < low) low = v;
+    }
+    let n = 0, sx = 0, sy = 0;
+    for (let dy = -half; dy <= half; dy++) for (let dx = -half; dx <= half; dx++) {
+      if (at(dx, dy) < (high + low) / 2) { n++; sx += dx; sy += dy; }
+    }
+    if (high - low <= 50 || n < expected * 0.2 || n >= expected * 1.8) return found;
+    ox += sx / n; oy += sy / n;
+    if (Math.hypot(ox, oy) > 14 * scale) return found; // too far to be this mark
+    if (n > expected * 0.5) found = [ox, oy];
+    if (Math.hypot(sx / n, sy / n) < 0.3) break;
+  }
+  return found;
 }
 
 // Points on a printed circle, and just outside it at the sides and below (the number is above).
