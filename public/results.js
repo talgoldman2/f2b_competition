@@ -16,13 +16,13 @@ function move(rows, tops) {
     const row = table.querySelector(`[data-id="${r.id}"]`);
     const by = tops.get(r.id) - row.getBoundingClientRect().top;
     if (Math.abs(by) > 2) row.animate([{ transform: `translateY(${by}px)`, position: 'relative', zIndex: by > 0 ? 1 : 0 }, { position: 'relative', zIndex: by > 0 ? 1 : 0 }], // the one that climbs passes over the others
-      { duration: 700, easing: 'cubic-bezier(.3, .7, .2, 1)' });
+      { duration: 1500, easing: 'cubic-bezier(.3, .7, .2, 1)' });
     const from = before.get(r.id);
     if (from === undefined || r.final === null || from === r.final) continue;
     const cell = row.querySelector('.final span');
     const began = performance.now();
     const count = (now) => {
-      const part = Math.min(1, Math.max(0, now - began) / 900);
+      const part = Math.min(1, Math.max(0, now - began) / 2000);
       cell.textContent = showScore(from + (r.final - from) * (1 - (1 - part) ** 3));
       if (part < 1 && cell.isConnected) requestAnimationFrame(count);
     };

@@ -107,9 +107,9 @@ button, .button, .tabs a, .comps .card, .pick, .pick-all, .filters label, summar
 .block span { font-weight: 600; font-size: clamp(1rem, 4.2vw, 1.3rem); }
 .b1 { background: linear-gradient(#ffdc7a, #efa91b); } .b2 { background: linear-gradient(#eef3f7, #aebccb); color: var(--ink); } .b3 { background: linear-gradient(#f0c39b, #c98650); }
 .s1 .block { height: 156px; } .s2 .block { height: 126px; } .s3 .block { height: 106px; }
-.rise .step { animation: rise .7s cubic-bezier(.2, .8, .3, 1) backwards; }
+.rise .step { animation: rise 1.3s cubic-bezier(.2, .8, .3, 1) backwards; }
 /* Third, second, first. */
-.rise .s2 { animation-delay: .15s; } .rise .s1 { animation-delay: .3s; }
+.rise .s2 { animation-delay: .4s; } .rise .s1 { animation-delay: .8s; }
 @keyframes rise { 0% { transform: translateY(26px); opacity: 0; } }
 .hero:has(.podium) { overflow: clip; }
 
@@ -133,7 +133,7 @@ button, .button, .tabs a, .comps .card, .pick, .pick-all, .filters label, summar
 .results .dropped { color: var(--muted); } .results .dropped span { text-decoration: line-through; }
 .results .chosen span { display: inline-block; margin-inline-end: -.5rem; padding: .1rem .5rem; border-radius: 8px; background: #ffe3a3; font-weight: 700; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 .results .waiting span { display: inline-block; font-size: .82rem; font-weight: 600; padding: .05rem .6rem; border-radius: 99px; background: #fff0d6; color: #7a4b00; }
-.results tr.changed { animation: flash 2.5s; }
+.results tr.changed { animation: flash 4.5s; }
 @keyframes flash { 0%, 40% { background: #ffe9c2; } }
 
 /* Admin results: plain tables. The names stay in view when a wide table scrolls. */
