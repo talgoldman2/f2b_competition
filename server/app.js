@@ -1,4 +1,6 @@
 import { EventEmitter } from 'node:events';
+import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import sharp from 'sharp';
@@ -126,11 +128,15 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
     next(req.competition ? undefined : new HttpError(401, 'יש להזין את סיסמת השופטים.'));
   });
   judge.get('/me', (req, res) => res.json(forJudge(req.competition)));
-  judge.post('/sheets', express.raw({ type: ['image/jpeg', 'image/png'], limit: '4mb' }), (req, res) => {
-    if (req.competition.status !== 'live') throw conflict('התחרות הסתיימה. אי אפשר להוסיף דפים.');
+  const picture = express.raw({ type: ['image/jpeg', 'image/png'], limit: '4mb' });
+  const receive = (req, res) => {
     const mime = Buffer.isBuffer(req.body) && imageType(req.body);
     if (!mime) throw bad('יש לשלוח תמונה מסוג JPEG או PNG.');
     res.status(202).json({ id: sheets.add(req.competition.id, mime, req.body, Number(req.query.replaces) || null) });
+  };
+  judge.post('/sheets', picture, (req, res) => {
+    if (req.competition.status !== 'live') throw conflict('התחרות הסתיימה. אי אפשר להוסיף דפים.');
+    receive(req, res);
   });
   judge.param('sid', (req, res, next, id) => {
     req.sheet = sheets.get(Number(id));
@@ -404,6 +410,8 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
   pdf('score-sheet', (res, cid, exercises) => scoreSheetPdf(res, exercises));
 
   admin.get(`${base}/:cid/sheets`, (req, res) => res.json(sheets.list(req.competition.id).map(sheets.view)));
+  // Scans from the admin's computer. Like results typed in by hand, they can also be added to a finished competition.
+  admin.post(`${base}/:cid/scans`, picture, receive);
   const duplicatePage = (duplicate) =>
     conflict('כבר קיים דף של השופט הזה למתחרה ולסבב האלה.', { duplicate });
   admin.post(`${base}/:cid/sheets`, (req, res) => {
@@ -448,6 +456,8 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
   admin.post('/sheets/:sid/discard', (req, res) => { sheets.setStatus(req.sheet.id, 'discarded'); sheetReply(req, res); });
 
   app.use('/api', (req, res, next) => next(new HttpError(404, 'לא נמצא.')));
+  // Opens PDF files in the browser, for scans uploaded by the admin.
+  app.use('/vendor/pdfjs', express.static(dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')), { maxAge: '1d' }));
   app.use(express.static(fileURLToPath(new URL('../public', import.meta.url)), { extensions: ['html'], cacheControl: true, maxAge: 0 }));
   app.use((req, res) => res.redirect('/'));
 

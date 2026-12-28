@@ -407,6 +407,21 @@ test('PDF is one page', async () => {
   assert.equal(body.subarray(0, 5).toString(), '%PDF-');
   assert.equal(body.toString('latin1').match(/\/Type \/Page\b/g).length, 1);
 });
+test('the admin can upload scans, also after the competition has finished', async () => {
+  const x = (await call('admin', 'POST', '/api/admin/competitions', { exerciseSet: set, name: 'Up', location: '', date: '2027-01-01', rounds: 1, judges: ['J'], competitors: ['P'] })).body;
+  const own = `/api/admin/competitions/${x.id}`;
+  assert.equal((await call('judge', 'POST', `${own}/scans`, PNG, 'image/png')).status, 401);
+  assert.equal((await call('admin', 'POST', `${own}/scans`, Buffer.from('%PDF-1.4'), 'image/jpeg')).status, 400);
+  await call('admin', 'PATCH', own, { status: 'finished' });
+  nextRead = page(x, 0, 0, 1, 8);
+  const { status, body } = await call('admin', 'POST', `${own}/scans`, PNG, 'image/png');
+  assert.equal(status, 202);
+  let sheet;
+  do sheet = (await call('admin', 'GET', `${own}/sheets`)).body.find((s) => s.id === body.id); while (sheet.status === 'processing');
+  assert.deepEqual([sheet.status, sheet.judge, sheet.competitor, sheet.hasPhoto], ['review', 'J', 'P', true]);
+  assert.equal((await call('admin', 'GET', '/vendor/pdfjs/legacy/build/pdf.min.mjs')).status, 200);
+  await call('admin', 'DELETE', own);
+});
 test('exercise sets: a new competition must choose one, or none', async () => {
   const sets = '/api/admin/exercise-sets';
   assert.equal((await call('judge', 'GET', sets)).status, 401);

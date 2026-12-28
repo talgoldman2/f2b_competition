@@ -77,6 +77,7 @@ Everything, including the photos, is in `data/f2b.sqlite`. To back up while the 
 sqlite3 data/f2b.sqlite ".backup backup.sqlite"
 ```
 
+The admin can also upload pictures or PDF files of scanned pages in the scans tab. PDF files are opened in the browser with `pdfjs-dist`.
 Photos and the lists of names are sent to the Anthropic API for reading. The default model needs an account with 30-day data retention;
 set `F2B_MODEL` to use a different one. If reading is unavailable, photos are still saved and the admin can type the marks in.
 

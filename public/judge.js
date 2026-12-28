@@ -1,29 +1,7 @@
-import { api, h, hero, joined, passwordForm, show, showDate, toast } from './lib.js';
+import { api, h, hero, joined, passwordForm, show, showDate, toJpeg, toast } from './lib.js';
 
 const list = h('div', { class: 'scans' });
 let retakeId = null;
-
-/** Shrinks the photo so it uploads quickly on mobile data and is always a JPEG. */
-async function toJpeg(file) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const scale = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(img.naturalWidth * scale);
-    canvas.height = Math.round(img.naturalHeight * scale);
-    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
-    if (!blob) throw new Error();
-    return blob;
-  } catch {
-    throw new Error('הטלפון לא יכול לפתוח את הקובץ הזה כתמונה.');
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -57,7 +35,7 @@ async function scan(file, replaces) {
       }
     }
   };
-  try { photo = await toJpeg(file); } catch (err) { return fail(err.message); }
+  try { photo = await toJpeg(file, 'הטלפון לא יכול לפתוח את הקובץ הזה כתמונה.'); } catch (err) { return fail(err.message); }
   await send();
 }
 

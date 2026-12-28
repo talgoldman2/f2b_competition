@@ -1,4 +1,5 @@
 import { api, h, hero, joined, passwordForm, pressed, show, showDate, showScore, toast } from './lib.js';
+import { createUploader } from './upload.js';
 
 let comp = null;
 let timer = null;
@@ -265,6 +266,15 @@ let scansView = null; // what is on screen. New pages only change the list, so a
 const current = (sheets) => sheets.filter((s) => s.status !== 'discarded');
 const filtered = (sheets) => (filter.state === 'discarded' ? sheets : current(sheets)).filter((s) => Object.entries(filter).every(([key, v]) => !v || (v === 'none' ? !s[key] : String(s[key]) === v)));
 
+const uploaders = new Map(); // one for each competition opened, so an upload is not lost when moving around
+function uploaderFor(id) {
+  if (!uploaders.has(id)) {
+    uploaders.set(id, createUploader(id, () => {
+      if (comp?.id === id && scansView?.box.isConnected) scans(() => comp?.id !== id || !scansView.box.isConnected).catch(() => {}); // the regular update tries again
+    }));
+  }
+  return uploaders.get(id);
+}
 async function scans(late) {
   const sheets = await api('GET', url('/sheets'));
   const data = JSON.stringify([comp, sheets]);
@@ -289,12 +299,14 @@ async function scans(late) {
       menu('round', 'סבב', Array.from({ length: comp.rounds }, (_, i) => ({ id: i + 1, name: String(i + 1) }))),
       menu('judgeId', 'שופט', comp.judges),
       menu('state', 'סטטוס', ['review', 'fix', 'accepted', 'discarded', 'processing'].map((id) => ({ id, name: STATUS[id] })), false)];
+    const uploader = uploaderFor(comp.id);
     const summary = h('div', { class: 'filter-summary' });
     const exporter = h('section', { class: 'card export', 'aria-label': 'ייצוא' });
     scansView = { box, menus, summary, exporter, selects: menusRow.map((m) => m.lastChild) };
     frame('scans',
       h('div', { class: 'bar' }, h('p', { class: 'muted' }, 'ציון של סבב מתפרסם רק אחרי אישור הדפים של כל השופטים.'),
-        h('a', { class: 'button primary', href: `#c/${comp.id}/manual` }, 'הזנה ידנית')),
+        h('div', { class: 'actions' }, uploader.button(), h('a', { class: 'button primary', href: `#c/${comp.id}/manual` }, 'הזנה ידנית'))),
+      uploader.report,
       h('div', { class: 'filters', role: 'group', 'aria-label': 'סינון הסריקות' }, h('div', { class: 'menus' }, menusRow), summary), box, exporter);
   }
   document.querySelector('.tabs [aria-current]').textContent = scansLabel();
@@ -321,7 +333,7 @@ function drawScans() {
           new Date(s.createdAt).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }))),
         s.status === 'accepted' && h('span', { class: 'points' }, s.total.toFixed(1)),
         h('span', { class: `badge ${s.state === 'review' ? 'waiting' : s.state}` }, STATUS[s.state])))))
-      : h('p', { class: 'card empty' }, active ? 'אין דפים שמתאימים לסינון.' : 'אין עדיין דפים. הם יופיעו כאן ברגע ששופט יסרוק דף.'),
+      : h('p', { class: 'card empty' }, active ? 'אין דפים שמתאימים לסינון.' : 'אין עדיין דפים. הם יופיעו כאן ברגע ששופט יסרוק דף, או אחרי העלאת סריקות.'),
   ].filter(Boolean));
 }
 

@@ -44,6 +44,33 @@ export function toast(message, isError = false) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.className = ''; }, isError ? 7000 : 3000);
 }
+/** A JPEG small enough to upload quickly, also on mobile data. draw(context, width, height) puts the picture on it. */
+export async function jpegOf(width, height, draw) {
+  const scale = Math.min(1, 2400 / Math.max(width, height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  const context = canvas.getContext('2d');
+  context.imageSmoothingQuality = 'high';
+  await draw(context, canvas.width, canvas.height);
+  const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
+  canvas.width = 0; // gives the memory back at once, which matters on phones
+  if (!blob) throw new Error('No picture');
+  return blob;
+}
+export async function toJpeg(file, message) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return await jpegOf(img.naturalWidth, img.naturalHeight, (c, w, height) => c.drawImage(img, 0, 0, w, height));
+  } catch {
+    throw new Error(message);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 export const showDate = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
 /** The blue area at the top of a page. */
 export const hero = (...nodes) => h('section', { class: 'hero' }, nodes);
