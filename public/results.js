@@ -2,7 +2,6 @@ import { api, h, hero, joined, show, showDate, showScore } from './lib.js';
 
 let stream;
 const table = h('div', { class: 'board' });
-const stage = h('div');
 const title = h('div', { class: 'title' });
 let before = new Map(); // final scores already on screen, to light up the ones that change
 const status = h('span', { class: 'live' });
@@ -15,7 +14,6 @@ function render(data) {
   const nth = Array.from({ length: c.rounds }, (_, i) => i + 1);
   const leader = rows[0]?.final;
   title.replaceChildren(h('h1', {}, h('bdi', {}, c.name)), h('p', { class: 'muted' }, joined(c.location, showDate(c.date), judgeCount === 1 ? 'שופט אחד' : `${judgeCount} שופטים`, `ניקוד מרבי ${maxScore}`)));
-  stage.replaceChildren(podium(rows, before.size === 0));
   table.replaceChildren(
     rows.length > 0 && leader === null ? h('p', { class: 'card soon' }, 'הניקוד של כל סבב יופיע כאן אחרי אישור הדפים של כל השופטים.') : '',
     rows.length === 0 ? h('p', { class: 'card empty' }, 'עדיין לא נוספו מתחרים.') :
@@ -35,26 +33,16 @@ function render(data) {
         h('td', { class: 'num final' }, h('span', {}, showScore(r.final)),
           r.final !== null && r.final < leader && h('small', {}, h('bdi', { dir: 'ltr', title: 'פער מהמקום הראשון' }, `−${(leader - r.final).toFixed(2)}`)))))))),
     h('p', { class: 'muted note' }, (c.rounds >= 3
-      ? 'הניקוד בכל סבב הוא ממוצע כל השופטים. הניקוד הסופי הוא ממוצע שני הסבבים הטובים. הסבבים שנבחרו לחישוב מודגשים, וסבב עם קו חוצה לא נספר.'
+      ? 'הניקוד בכל סבב הוא ממוצע כל השופטים. הניקוד הסופי הוא ממוצע שני הסבבים הטובים. סבב עם קו חוצה לא נספר.'
       : c.rounds === 2 ? 'הניקוד בכל סבב הוא ממוצע כל השופטים. הניקוד הסופי הוא ממוצע שני הסבבים.' : 'הניקוד הוא ממוצע כל השופטים.')
       + ' ציון של סבב מתפרסם רק אחרי אישור הדפים של כל השופטים.'),
   );
   before = new Map(rows.map((r) => [r.id, r.final]));
 }
 
-/** The first three, drawn as a podium. The table below has the same data, so screen readers skip this. */
-function podium(rows, first) {
-  const top = rows.filter((r) => r.place).slice(0, 3);
-  if (top.length < 3) return '';
-  return h('div', { class: `podium${first ? ' rise' : ''}`, 'aria-hidden': 'true' }, [top[1], top[0], top[2]].map((r, i) =>
-    h('div', { class: `step s${[2, 1, 3][i]}` }, r.place === 1 && h('img', { src: '/trophy.svg', alt: '' }),
-      h('strong', {}, h('bdi', {}, r.name)), h('div', { class: `block b${r.place}` }, h('b', {}, r.place), h('span', {}, showScore(r.final))))));
-}
-
 function open(id) {
   stream?.close();
   before = new Map();
-  stage.replaceChildren();
   table.replaceChildren(h('p', { class: 'muted' }, 'טוען…'));
   history.replaceState(null, '', `?c=${id}`);
   stream = new EventSource(`/api/results/${id}/live`);
@@ -72,7 +60,7 @@ async function start() {
     const select = h('select', { id: 'comp', onchange: (e) => open(e.target.value) },
       list.map((c) => h('option', { value: c.id }, `${c.name} (${showDate(c.date)})`)));
     select.value = current.id;
-    show(hero(h('div', { class: 'picker' }, h('label', { for: 'comp' }, 'תחרות'), select, status), title, stage), table);
+    show(hero(h('div', { class: 'picker' }, list.length > 1 && [h('label', { for: 'comp' }, 'תחרות'), select], status), title), table);
     open(current.id);
   } catch (err) {
     show(h('div', { class: 'card empty' }, h('p', {}, err.message), h('button', { onclick: start }, 'ניסיון נוסף')));
