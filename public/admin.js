@@ -350,6 +350,13 @@ let scansView = null; // what is on screen. New pages only change the list, so a
 // Removed pages are out of the way. They are listed only when the status filter asks for them.
 const current = (sheets) => sheets.filter((s) => s.status !== 'discarded');
 const filtered = (sheets) => (filter.state === 'discarded' ? sheets : current(sheets)).filter((s) => Object.entries(filter).every(([key, v]) => !v || (v === 'none' ? !s[key] : String(s[key]) === v)));
+/** Puts the pages in the order of the list, ready to be filtered. */
+function arrange(sheets) {
+  // Waiting pages first, the oldest on top. Everything else, the newest on top.
+  sheets.sort((a, b) => ORDER[a.status] - ORDER[b.status] || (a.status === 'review' ? a.id - b.id : b.id - a.id));
+  if (filterFor !== comp.id) { filter = { ...NO_FILTER }; chosen.clear(); filterFor = comp.id; }
+  sheets.forEach((s) => { s.state = s.status === 'review' && s.problems.length > 0 ? 'fix' : s.status; });
+}
 
 const uploaders = new Map(); // one for each competition opened, so an upload is not lost when moving around
 function uploaderFor(id) {
@@ -364,10 +371,7 @@ async function scans(late) {
   const sheets = await api('GET', url('/sheets'));
   const data = JSON.stringify([comp, sheets]);
   if (late() || (scansView?.box.isConnected && (pressed || scansView.data === data))) return;
-  // Waiting pages first, the oldest on top. Everything else, the newest on top.
-  sheets.sort((a, b) => ORDER[a.status] - ORDER[b.status] || (a.status === 'review' ? a.id - b.id : b.id - a.id));
-  if (filterFor !== comp.id) { filter = { ...NO_FILTER }; chosen.clear(); filterFor = comp.id; }
-  sheets.forEach((s) => { s.state = s.status === 'review' && s.problems.length > 0 ? 'fix' : s.status; });
+  arrange(sheets);
   const menus = JSON.stringify([comp.id, comp.name, comp.date, comp.rounds, comp.judges, comp.competitors]);
   if (!scansView?.box.isConnected || scansView.menus !== menus) {
     const box = h('div', { class: 'scans' });
@@ -539,10 +543,19 @@ async function scanDetail(id, late) {
   const s = all.find((x) => x.id === id);
   const back = () => { location.hash = `#c/${comp.id}/scans`; };
   if (!s) return back();
-  // After a decision, go straight to the next waiting page.
-  const next = all.filter((x) => x.status === 'review' && x.id !== id).sort((a, b) => a.id - b.id)[0];
+  arrange(all);
+  // After a decision, go straight to the next waiting page. Pages that were passed over come last.
+  const waiting = all.filter((x) => x.status === 'review' && x.id !== id);
+  const next = waiting.find((x) => x.id > id) ?? waiting[0];
   const forward = () => { if (s.status === 'review' && next) location.hash = `#c/${comp.id}/scan/${next.id}`; else back(); };
   const fields = sheetFields(s);
+  let edited = false;
+  // The pages before and after this one, as in the list with its filter.
+  const list = [filtered(all), current(all)].find((some) => some.includes(s)) ?? [s];
+  const at = list.indexOf(s);
+  const step = (to, name, label) => (to
+    ? h('a', { class: `button ${name}`, href: `#c/${comp.id}/scan/${to.id}`, onclick: (e) => { if (edited && !confirm('השינויים בדף הזה לא נשמרו. לעבור לדף אחר בכל זאת?')) e.preventDefault(); } }, label)
+    : h('button', { type: 'button', class: name, disabled: true }, label));
   const original = `/api/admin/sheets/${s.id}/image`;
   const page = (turn) => `/api/admin/sheets/${s.id}/page${turn ? `?turn=${turn}` : ''}`;
   let turn = 0;
@@ -564,6 +577,8 @@ async function scanDetail(id, late) {
   frame('scans',
     h('div', { class: 'bar' }, h('a', { href: `#c/${comp.id}/scans`, class: 'back' }, 'חזרה לסריקות'),
       h('span', { class: `badge ${s.status === 'review' ? 'waiting' : s.status}` }, STATUS[s.status])),
+    list.length > 1 && h('nav', { class: 'steps', 'aria-label': 'מעבר בין דפים' }, step(list[at - 1], 'before', 'הדף הקודם'),
+      h('span', {}, `${at + 1} מתוך ${list.length}`), step(list[at + 1], 'after', 'הדף הבא')),
     s.problems.length > 0 && h('ul', { class: 'card problems' }, s.problems.map((p) => h('li', {}, p))),
     h('div', { class: s.hasPhoto ? 'review' : null },
       s.hasPhoto && h('div', { class: 'paper' }, full,
@@ -572,7 +587,7 @@ async function scanDetail(id, late) {
         h('div', { class: 'paper-tools' }, h('button', { type: 'button', onclick: rotate }, 'סיבוב'),
           h('a', { href: original, target: '_blank' }, 'התמונה המקורית שצולמה'))),
       s.status === 'processing' ? h('p', { class: 'card' }, 'הדף עדיין בקריאה.') :
-      h('form', { class: 'card', onsubmit: act(async () => {
+      h('form', { class: 'card', oninput: () => { edited = true; }, onsubmit: act(async () => {
         if (!await fields.send('PUT', `/admin/sheets/${s.id}`)) return;
         toast('הדף אושר');
         forward();
