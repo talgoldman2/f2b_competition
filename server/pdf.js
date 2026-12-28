@@ -9,7 +9,6 @@ const dejavu = join(dirname(createRequire(import.meta.url).resolve('dejavu-fonts
 const rubik = fileURLToPath(new URL('./fonts/', import.meta.url));
 // Everything is printed in black and white: no colours and no grey areas.
 const INK = '#000', EDGE = '#777', SOFT = '#333';
-const TITLE = 'תחרויות כבלים'; // on pages of a competition without the name of an exercise set
 const RTL = /[\u0590-\u08ff]/;
 const bidi = bidiFactory();
 /** The characters in the order they are drawn from left to right. PDFKit has no mixed-direction support. */
@@ -62,11 +61,15 @@ function logo(doc, x, y, w) {
     .bezierCurveTo(x + w * 0.36, y - h * 0.1, x, y - h * 0.15, x, c).bezierCurveTo(x, y + h * 1.15, x + w * 0.36, y + h * 1.1, m, c).stroke();
 }
 
-function drawPage(doc, exercises, setName) {
+/** The second line of the heading of a page. `competition` is the row of the database. */
+const sheetOf = (competition) => ['דף שיפוט', competition.exercise_set].filter(Boolean).join(' ');
+
+function drawPage(doc, exercises, competition) {
   const L = 42, W = doc.page.width - 84;
   const line = writer(doc);
 
-  line(setName || TITLE, L + 50, 34, W - 50, { font: 'bold', size: 20 });
+  line(competition.name, L + 50, 28, W - 50, { font: 'bold', size: 19 });
+  line(sheetOf(competition), L + 50, 52, W - 50, { size: 12 });
   logo(doc, L, 38, 38);
   const field = (label, x, y, width) => box(doc, line, label, x, y, width, 46);
   const half = (W - 10) / 2;
@@ -111,9 +114,9 @@ function newDoc(out, title, layout = 'portrait') {
 }
 
 /** The page for handwritten numbers, read by AI. */
-export function scoreSheetPdf(out, exercises, setName) {
+export function scoreSheetPdf(out, exercises, competition) {
   const doc = newDoc(out, 'דף שיפוט');
-  drawPage(doc, exercises, setName);
+  drawPage(doc, exercises, competition);
   doc.end();
 }
 
@@ -121,12 +124,12 @@ export function scoreSheetPdf(out, exercises, setName) {
  * Pages with circles, read by the app itself. `id` is printed as a code and says which exercises are on them.
  * One page for every flight { judge, competitor, round, date }, or one general page without `flights`.
  */
-export function circleSheetPdf(out, id, exercises, setName, flights = [null]) {
+export function circleSheetPdf(out, id, exercises, competition, flights = [null]) {
   const doc = newDoc(out, 'דפי שיפוט');
   const line = writer(doc);
   flights.forEach((flight, i) => {
     if (i) doc.addPage();
-    drawCirclePage(doc, line, id, exercises, setName, flight);
+    drawCirclePage(doc, line, id, exercises, competition, flight);
   });
   doc.end();
 }
@@ -135,7 +138,7 @@ export function circleSheetPdf(out, id, exercises, setName, flights = [null]) {
  * With `typed` { marks, total } this shows results that were typed in: the same page with the marks filled in.
  * It has no corner marks and no code, so it can not be scanned as if a judge had filled it in.
  */
-function drawCirclePage(doc, line, id, exercises, setName, flight, typed) {
+function drawCirclePage(doc, line, id, exercises, competition, flight, typed) {
   const g = geometry(exercises.length);
   const square = (x, y, size, color) => doc.rect(x - size / 2, y - size / 2, size, size).fill(color);
   if (typed) doc.lineWidth(1.2).strokeColor(INK).roundedRect(56, 24, 150, 26, 5).stroke();
@@ -146,19 +149,20 @@ function drawCirclePage(doc, line, id, exercises, setName, flight, typed) {
     square(x, y, FINDER.module * 3, '#000');
   }
   if (!typed) codeBits(id).forEach((bit, i) => bit && doc.rect(CODE.x + i * CODE.cell, CODE.y, CODE.cell + 0.1, CODE.height).fill('#000'));
-  // The title is the exercise set. A long one goes on a line of its own, so that it never touches the code.
-  const title = setName || TITLE;
-  const long = title.length > 18;
-  const left = long ? 539 : line(title, 455, 28, 80, { font: 'bold', size: 12.5 });
-  if (long) line(title, 215, 44.5, 320, { font: 'bold', size: 10 });
+  // The competition and the kind of page. A long name goes on a line of its own, so that it never touches the code.
+  const long = competition.name.length > 18;
+  const left = long ? 539 : line(competition.name, 455, 28, 80, { font: 'bold', size: 12.5 });
   logo(doc, left - 23, 30.5, 19);
+  if (long) line(competition.name, 215, 44, 320, { font: 'bold', size: 11 });
+  line(sheetOf(competition), 215, long ? 58 : 45, 320, { size: 9.5 });
   if (!typed) line(`דף ${id}`, 64, 30, 90, { size: 8, align: 'left', color: SOFT });
 
   // For people only. The app reads the circles below, not these.
-  box(doc, line, 'שם המתחרה', 364, 60, 175, 41, flight?.competitor?.name);
-  box(doc, line, 'שם השופט', 218, 60, 140, 41, flight?.judge?.name);
-  box(doc, line, 'תאריך', 124, 60, 88, 41, flight?.date?.split('-').reverse().join('/'), 'center');
-  box(doc, line, 'סבב', 56, 60, 62, 41, flight?.round, 'center');
+  const [y, h] = long ? [72, 35] : [60, 41];
+  box(doc, line, 'שם המתחרה', 364, y, 175, h, flight?.competitor?.name);
+  box(doc, line, 'שם השופט', 218, y, 140, h, flight?.judge?.name);
+  box(doc, line, 'תאריך', 124, y, 88, h, flight?.date?.split('-').reverse().join('/'), 'center');
+  box(doc, line, 'סבב', 56, y, 62, h, flight?.round, 'center');
 
   const ticks = (y) => !typed && TICK.x.forEach((x) => square(x, y, TICK.size, '#000'));
   const circle = (x, y, r, label, small) => {
@@ -334,7 +338,7 @@ export async function pagesPdf(out, title, pages) {
     if (!first) doc.addPage();
     first = false;
     // A clean page has 10 points cut from each side (see clean.js), so this prints it in its real size.
-    if (typed) drawCirclePage(doc, line, null, typed.exercises, typed.setName, typed.flight, typed);
+    if (typed) drawCirclePage(doc, line, null, typed.exercises, typed.competition, typed.flight, typed);
     else doc.image(jpeg, 10, 10, { fit: [doc.page.width - 20, doc.page.height - 20], align: 'center', valign: 'center' });
     doc.outline.addItem(name);
   }

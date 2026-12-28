@@ -328,9 +328,9 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
     res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="f2b-${path}.pdf"` });
     draw(res, req.competition.id, exercises, req);
   });
-  pdf('circles', (res, cid, exercises) => circleSheetPdf(res, blankPageId(db, exercises), exercises, getCompetition(cid).exercise_set));
+  pdf('circles', (res, cid, exercises) => circleSheetPdf(res, blankPageId(db, exercises), exercises, getCompetition(cid)));
   // A ready page for every flight and judge. A pile for each judge, in the order it is used: round, then competitor.
-  pdf('flights', (res, cid, exercises, req) => circleSheetPdf(res, readyPageId(db, cid), exercises, req.competition.exercise_set, req.flights), (req) => {
+  pdf('flights', (res, cid, exercises, req) => circleSheetPdf(res, readyPageId(db, cid), exercises, req.competition, req.flights), (req) => {
     const { id, rounds, date } = req.competition;
     const only = req.query.round ? whole(Number(req.query.round), 'סבב', 1, rounds) : null;
     // One judge or one competitor, or everyone.
@@ -378,7 +378,7 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
           exercises: s.marks.map((m) => ({ id: m.exerciseId, name: m.name, k: m.k })),
           marks: Object.fromEntries(s.marks.map((m) => [m.exerciseId, m.mark])),
           total: s.total,
-          setName: req.competition.exercise_set,
+          competition: req.competition,
           flight: { judge: judges.find((j) => j.id === s.judgeId), competitor: competitors.find((p) => p.id === s.competitorId), round: s.round, date: s.date },
         },
         id: s.id, date: new Date(s.createdAt), name: title(s),
@@ -415,7 +415,7 @@ export function createApp({ db, adminPassword, readPage, trustProxy = 0 }) {
       }
     })());
   });
-  pdf('score-sheet', (res, cid, exercises) => scoreSheetPdf(res, exercises, getCompetition(cid).exercise_set));
+  pdf('score-sheet', (res, cid, exercises) => scoreSheetPdf(res, exercises, getCompetition(cid)));
 
   admin.get(`${base}/:cid/sheets`, (req, res) => res.json(sheets.list(req.competition.id).map(sheets.view)));
   // Scans from the admin's computer. Like results typed in by hand, they can also be added to a finished competition.
