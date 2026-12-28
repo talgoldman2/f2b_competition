@@ -575,10 +575,10 @@ async function scanDetail(id, late) {
   picture.onerror = () => { marker.remove(); if (!picture.src.endsWith(original)) full.href = picture.src = original; };
   const rotate = () => { turn = (turn + 1) % 4; full.href = picture.src = page(turn); };
   frame('scans',
-    h('div', { class: 'bar' }, h('a', { href: `#c/${comp.id}/scans`, class: 'back' }, 'חזרה לסריקות'),
-      h('span', { class: `badge ${s.status === 'review' ? 'waiting' : s.status}` }, STATUS[s.status])),
-    list.length > 1 && h('nav', { class: 'steps', 'aria-label': 'מעבר בין דפים' }, step(list[at - 1], 'before', 'הדף הקודם'),
+    h('div', { class: 'scan-bar' }, h('a', { href: `#c/${comp.id}/scans`, class: 'back' }, h('span', {}, 'חזרה '), 'לסריקות'),
+      list.length > 1 && h('nav', { class: 'steps', 'aria-label': 'מעבר בין דפים' }, step(list[at - 1], 'before', 'הדף הקודם'),
       h('span', {}, `${at + 1} מתוך ${list.length}`), step(list[at + 1], 'after', 'הדף הבא')),
+      h('span', { class: `badge ${s.status === 'review' ? 'waiting' : s.status}` }, STATUS[s.status])),
     s.problems.length > 0 && h('ul', { class: 'card problems' }, s.problems.map((p) => h('li', {}, p))),
     h('div', { class: s.hasPhoto ? 'review' : null },
       s.hasPhoto && h('div', { class: 'paper' }, full,
