@@ -653,6 +653,6 @@ addEventListener('hashchange', async () => {
   const mine = visit + 1;
   await route();
   if (mine !== visit) return;
-  for (const el of main.children) if (!el.matches('.hero')) enter(el, 0, 10, 420); // only when moving to another page, not on the timer
+  for (const el of main.children) if (!el.matches('.hero')) enter(el, 0, 14, 650); // only when moving to another page, not on the timer
 });
 route();
