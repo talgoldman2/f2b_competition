@@ -40,7 +40,7 @@ Set `ADMIN_PASSWORD` and `TRUST_PROXY=1` (and `ANTHROPIC_API_KEY` for handwritin
 docker compose up -d --build
 ```
 
-HTTPS is also what lets Android install the app on the home screen. On iPhone use Share > Add to Home Screen.
+HTTPS is also what lets the phones install the pages as apps (see below).
 
 ## A competition
 
@@ -52,6 +52,9 @@ HTTPS is also what lets Android install the app on the home screen. On iPhone us
      Ready pages fit only the competition and the server they were printed from. Anything on a page that no longer fits the competition (exercises, names, date) is listed for the admin.
    - **Handwriting**: judges write numbers. Read by AI (paid), or typed in by the admin next to the photo.
 3. Give judges the `/judge` address and the 4 numbers. They photograph each page.
+   The judges' page can be installed as an app on the phone, and it says how: on Android it has an install button,
+   on iPhone it shows the way through Share > Add to Home Screen. The app opens full screen from the home screen, straight to the judges' page.
+   On iPhone the app does not share the browser's sign-in, so judges type the 4 numbers once more in the app. Installing needs HTTPS.
 4. **Every scanned page waits for the admin.** In **Scans**, the page (straightened, cropped and with shadows removed, with a link to the original photo) and what was read are side by side; correct what is wrong and approve. Nothing counts before that.
    Results can also be typed in without a photo (**Scans > Manual entry**); those count as soon as they are saved.
 5. **Results** in the admin area shows every judge's score for each round, and the summary. It can be exported to PDF.

@@ -157,6 +157,14 @@ button, .button, .tabs a, .comps .card, .pick, .pick-all, .filters label, summar
 .tips li { display: grid; justify-items: center; align-content: start; gap: .35rem; }
 .tips b { display: grid; place-items: center; width: 1.8rem; height: 1.8rem; border-radius: 50%; background: #dbe8f4; color: var(--sky); }
 .scans { display: grid; gap: .8rem; }
+/* The offer to install the judges' page as an app. */
+.install { display: flex; align-items: start; gap: 1rem; }
+.install img { flex: none; border-radius: 12px; }
+.install > div { display: grid; gap: .35rem; min-width: 0; }
+.install h2, .install .actions { margin: 0; }
+.install .share { display: inline-flex; align-items: center; gap: .2rem; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.install .share svg { width: 1em; height: 1.2em; fill: none; stroke: var(--sky); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+body:has(.login) .install { max-width: 380px; width: 100%; margin: 0 auto; }
 .scan { border-inline-start: 7px solid var(--sky); display: grid; gap: .6rem; }
 .scan h2 { margin: 0; }
 .scan.good { border-inline-start-color: var(--good); } .scan.good h2 { color: var(--good); }

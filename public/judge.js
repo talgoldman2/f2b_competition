@@ -1,4 +1,5 @@
 import { api, h, hero, joined, passwordForm, show, showDate, toJpeg, toast } from './lib.js';
+import { card as install } from './install.js';
 
 const list = h('div', { class: 'scans' });
 let retakeId = null;
@@ -90,7 +91,7 @@ function scanner(c) {
           h('img', { src: '/page.svg', alt: '' }), 'סריקת דף'),
         h('button', { class: 'wide', onclick: fresh(gallery) }, 'בחירת תמונות'),
         h('ul', { class: 'tips' }, [['1', 'דף אחד בכל תמונה'], ['2', 'משטח ישר, בלי צל חזק'], ['3', 'כל ארבע הפינות בתמונה']].map(([n, tip]) => h('li', {}, h('b', {}, n), tip)))],
-    camera, gallery, list,
+    camera, gallery, list, install,
   );
 }
 
@@ -101,7 +102,7 @@ async function start() {
       title: 'כניסת שופטים', hint: 'יש להזין את 4 הספרות שהתקבלו ממנהל התחרות.', label: 'סיסמה',
       input: { inputmode: 'numeric', pattern: '[0-9]{4}', maxlength: 4, autocomplete: 'off', class: 'pin', dir: 'ltr', title: '4 ספרות' },
       onSubmit: async (pin) => scanner(await api('POST', '/judge/login', { pin })),
-    }));
+    }), install);
   }
 }
 start();
