@@ -1,5 +1,5 @@
 { "lang": "he", "dir": "rtl", "name": "תחרויות כבלים - ניהול", "short_name": "כבלים - ניהול", "id": "/admin", "start_url": "/admin", "scope": "/", "display": "standalone",
   "background_color": "#eef3f8", "theme_color": "#0b2a4f",
-  "icons": [ { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
-             { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
-             { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" } ] }
+  "icons": [ { "src": "/icon-admin-192.png", "sizes": "192x192", "type": "image/png" },
+             { "src": "/icon-admin-512.png", "sizes": "512x512", "type": "image/png" },
+             { "src": "/icon-admin-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" } ] }

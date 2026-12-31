@@ -25,7 +25,7 @@ function draw() {
   if (installed() || hidden() || (!prompt && !apple)) { card.hidden = true; return; }
   const later = h('button', { class: 'link', onclick: () => { try { localStorage.setItem(HIDE, '1'); } catch {} card.hidden = true; } }, 'לא עכשיו');
   const title = h('h2', { id: 'install-title' }, 'אפשר להתקין כאפליקציה');
-  card.replaceChildren(h('img', { src: '/icon-192.png', alt: '', width: 52, height: 52 }), h('div', {}, title,
+  card.replaceChildren(h('img', { src: '/icon-judge-192.png', alt: '', width: 52, height: 52 }), h('div', {}, title,
     prompt
       ? [h('p', { class: 'muted' }, 'פתיחה מהירה ממסך הבית, במסך מלא.'),
         h('div', { class: 'actions' }, h('button', { class: 'primary', onclick: async () => {
